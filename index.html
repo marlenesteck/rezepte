@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zutatensuche Ungekocht</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body style="background: rgb(252, 252, 252); color: rgb(20, 20, 20); color-scheme: light; font-family: XVF, -apple-system, BlinkMacSystemFont, system-ui, &quot;Segoe UI&quot;, sans-serif; font-size: 13px; line-height: 1.385; --cursor-canvas-focus-ring-color: #141414; padding-top: 24px; padding-bottom: 24px; padding-inline: var(--cursor-canvas-gutter, 32px);">
+  <div id="root"></div>
+
+  <script>
+    // Minimaler Ersatz für das Host-Objekt, das die Grok-Canvas-Runtime erwartet
+    // (Farbschema hell/dunkel, Kit-Einstellungen). Keine Verbindung zum Grok-Host.
+    (function () {
+      var themeKind = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      window.__cursorCanvas = {
+        tokenParam: '',
+        state: new Map([
+          ['theme', { kind: themeKind, brand: 'grok', typeface: 'xvf' }],
+          ['assets', {}],
+          ['kitFlags', { imessageV1: true, productDetail: true }]
+        ]),
+        data: new Map(),
+        reportError: function (errorMessage) {
+          console.error('[Zutatensuche] Fehler:', errorMessage);
+        }
+      };
+    })();
+  </script>
+  <script type="module">
+    import { mountCanvas } from './vendor/canvas-runtime.js';
+    try {
+      await mountCanvas(new URL('./app.js', import.meta.url).href);
+    } catch (e) {
+      console.error('[Zutatensuche] Start fehlgeschlagen:', e);
+      document.getElementById('root').textContent = 'Die Seite konnte nicht geladen werden: ' + (e && e.message ? e.message : e);
+    }
+  </script>
+</body>
+</html>
