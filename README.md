@@ -9,6 +9,18 @@ Die Seite wurde ursprünglich von Grok Bot als „Canvas“-Seite erstellt und u
 wurde aus der im Browser gespeicherten Seite rekonstruiert (siehe `original/`) und läuft
 ohne Grok-Konto und ohne Login.
 
+## Veröffentlichung und Zugriff
+
+Das Repository enthält eine statische Seite, die GitHub Pages direkt ausliefern kann. Auf
+iPad oder Handy ist dafür kein laufender Windows-Laptop und kein lokaler Server nötig. Der
+Rezeptindex und die Such-Tags in `data/recipes.json` sind öffentlich einsehbar; die PDFs
+liegen weiterhin in OneDrive und benötigen dort die passenden Zugriffsrechte.
+
+Die statische Seite kann nicht auf lokale OneDrive-Ordner zugreifen oder PowerShell-Skripte
+starten. Neue Rezeptdaten müssen daher am PC in den Index übernommen und anschliessend ins
+GitHub-Pages-Repository veröffentlicht werden. Der frühere lokale Importprozess bleibt im
+Archivordner neben diesem Repository erhalten.
+
 ## Struktur
 
 ```
@@ -52,6 +64,19 @@ In `data/recipes.json` steht pro Rezept ein Eintrag, eine Zeile:
 - **Zutaten-Chips** („Häufige Zutaten“) stehen unter `ingredientChips` mit `keys` (Suchbegriffe, auf die der Chip reagiert) und `cat` (Kategorie für die Farbe, siehe `ingredientCategories`).
 - Das **Thema** ergibt sich normalerweise aus den ersten zwei Ziffern von `code`, wird aber aus dem Feld `theme` gelesen.
 - Nach dem Speichern die Seite im Browser neu laden.
+
+## Herkunft der Such-Tags
+
+Die `keywords` verbinden die ursprünglichen Suchbegriffe mit normalisierten Zutaten-Tags aus
+den 420 vorhandenen Rezept-PDFs. Doppelte Begriffe wurden entfernt. Zusätzlich sind 239
+Rezepte mit dem vorsichtig geprüften Ernährungs-Tag `vegetarisch` markiert. Die Prüfung
+basiert auf den vorhandenen PDF-Zutaten; sie kann nicht ausgewiesene Produktbestandteile
+nicht berücksichtigen und ist keine Garantie für spezielle Ernährungsanforderungen.
+
+Die Zutaten-Chips wurden um 28 häufige Begriffe erweitert; die Kategorie „Backen & Vorrat“
+enthält passende zusätzliche Chips. Die Anwendung sucht weiterhin mit derselben Logik in
+Titeln und `keywords`. Die Regeln und Prüfpunkte für künftig erstellte Rezept-PDFs stehen in
+[docs/pdf-formatierungsregeln.md](docs/pdf-formatierungsregeln.md).
 
 ## Oberfläche ändern
 
