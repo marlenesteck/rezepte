@@ -185,3 +185,115 @@ html{color-scheme:light dark}
 @media (prefers-reduced-motion:reduce){[data-grok-ease-in]{animation:none}}
 @keyframes grok-sweep{from{background-position:100% 0}to{background-position:-100% 0}}
 @media (prefers-reduced-motion:no-preference){[data-grok-sweep]{-webkit-text-fill-color:transparent;background-image:linear-gradient(90deg,var(--grok-sweep-rest) 35%,var(--grok-sweep-peak) 50%,var(--grok-sweep-rest) 65%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;animation:grok-sweep 1600ms linear infinite}}
+
+/* ===== Rezepte-Wiki: eigene Ergänzungen (Sortierung, Typ-Filter, Mobile) ===== */
+
+/* Filterzeile unter dem Suchfeld: Thema, Typ, Sortierung */
+.rz-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+/* Optionen über der Ergebnistabelle */
+.rz-results-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.rz-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+/* Spaltenbreiten */
+.rz-chips-col {
+  min-width: 0;
+}
+.rz-results-col {
+  min-width: 0;
+}
+
+/* Das Thema steht auf dem Handy in der Rezept-Spalte */
+.rz-theme-inline {
+  display: none;
+}
+
+/* Eigener Auf-/Zuklapp-Knopf für die Zutaten-Chips (nur Handy) */
+.rz-chips-toggle {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .rz-filter-row {
+    gap: 8px 10px;
+  }
+  .rz-filter-row > * {
+    flex: 1 1 140px;
+  }
+
+  .rz-chips-col {
+    flex: 1 1 100% !important;
+    max-width: none !important;
+    width: 100%;
+  }
+  .rz-results-col {
+    flex: 1 1 100% !important;
+    width: 100%;
+  }
+
+  .rz-chips-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .rz-chips-toggle-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+  }
+  .rz-chips-chevron {
+    display: inline-block;
+    width: 1em;
+  }
+  /* Die Überschrift der Kit-Section wäre doppelt zum eigenen Knopf */
+  .rz-chips-panel section#haufige-zutaten > h2 {
+    display: none;
+  }
+
+  .rz-table-wrap {
+    overflow-x: visible !important;
+  }
+  /* Die Kit-Runtime macht aus Tabellen ein CSS-Grid; auf dem Handy nur 2 Spalten
+     (Rezept | Bewertung), die Thema-Spalte wird ausgeblendet. */
+  .rz-table {
+    grid-template-columns: minmax(0, 1fr) max-content !important;
+  }
+  .rz-col-theme {
+    display: none;
+  }
+  .rz-theme-inline {
+    display: inline;
+  }
+  .rz-col-rating {
+    width: 96px;
+  }
+  .rz-rating-btn {
+    min-width: 40px !important;
+    min-height: 40px !important;
+    font-size: 18px;
+  }
+}

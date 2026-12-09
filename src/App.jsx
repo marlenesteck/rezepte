@@ -156,7 +156,53 @@ const RECIPES = DATA.recipes.map((r) => ({
   k: r.keywords ?? "",
   d: r.documentType ?? "recipe",
   f: r.formatStatus ?? "standardized",
+  dup: r.duplicateOf ?? null,
 }));
+
+// Eintragsart für den Typ-Filter: Feld documentType (recipe | collection | reference).
+// Fehlt es (die 420 ursprünglichen Rezepte), gilt der Eintrag als Rezept.
+const TYPE_LABELS = {
+  recipe: "Rezepte",
+  collection: "Sammlungen",
+  reference: "Referenzen",
+};
+
+function compareCodes(a, b) {
+  return a.c.localeCompare(b.c, "de", { numeric: true });
+}
+
+function compareTitles(a, b) {
+  return a.t.localeCompare(b.t, "de", { sensitivity: "base", numeric: true }) || compareCodes(a, b);
+}
+
+// Bewertungs-Rang: gemocht (0), ohne Bewertung (1), nicht gemocht (2).
+function ratingRank(rec, ratings) {
+  const value = ratings[rec.c];
+  if (value === "like") return 0;
+  if (value === "dislike") return 2;
+  return 1;
+}
+
+const MOBILE_QUERY = "(max-width: 640px)";
+
+function useIsMobile() {
+  const [mobile, setMobile] = useState(
+    () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(MOBILE_QUERY).matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const mq = window.matchMedia(MOBILE_QUERY);
+    const update = () => setMobile(mq.matches);
+    update();
+    if (mq.addEventListener) {
+      mq.addEventListener("change", update);
+      return () => mq.removeEventListener("change", update);
+    }
+    mq.addListener(update);
+    return () => mq.removeListener(update);
+  }, []);
+  return mobile;
+}
 const UMLAUT = {
   ä: "ae",
   ö: "oe",
@@ -279,6 +325,11 @@ function App() {
   const [authError, setAuthError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [savingRatings, setSavingRatings] = useState({});
+  const [docType, setDocType] = useState("all");
+  const [sortBy, setSortBy] = useState("code");
+  const [showDuplicates, setShowDuplicates] = useState(false);
+  const isMobile = useIsMobile();
+  const [chipsOpen, setChipsOpen] = useState(false);
   const backendConfigured = Boolean(
     window.__RECIPE_SUPABASE_CONFIG?.url && window.__RECIPE_SUPABASE_CONFIG?.anonKey,
   );
@@ -342,7 +393,8 @@ function App() {
     const keys = activeChips.flatMap((c) => c.keys);
     return [...queryToks, ...keys];
   }, [queryToks, activeChips]);
-  const results = useMemo(() => {
+  // Treffer ohne Typ-Filter und ohne Duplikat-Filter (Basis für die Zähler im Typ-Filter).
+  const baseResults = useMemo(() => {
     return RECIPES.filter((rec) => {
       if (topic !== "all" && rec.th !== Number(topic)) return false;
       if (queryToks.length > 0 && !recipeMatches(rec, queryToks)) return false;
@@ -352,10 +404,37 @@ function App() {
       return true;
     });
   }, [topic, queryToks, activeChips]);
-  const visibleResults = useMemo(
-    () => results.filter((rec) => !(hideDislikes && ratings[rec.c] === "dislike")),
-    [results, hideDislikes, ratings],
-  );
+  const duplicateCount = useMemo(() => baseResults.filter((rec) => rec.dup).length, [baseResults]);
+  const typeCounts = useMemo(() => {
+    const counts = { all: 0, recipe: 0, collection: 0, reference: 0 };
+    for (const rec of baseResults) {
+      if (!showDuplicates && rec.dup) continue;
+      counts.all += 1;
+      if (counts[rec.d] !== undefined) counts[rec.d] += 1;
+    }
+    return counts;
+  }, [baseResults, showDuplicates]);
+  const results = useMemo(() => {
+    return baseResults.filter((rec) => {
+      if (!showDuplicates && rec.dup) return false;
+      if (docType !== "all" && rec.d !== docType) return false;
+      return true;
+    });
+  }, [baseResults, showDuplicates, docType]);
+  const visibleResults = useMemo(() => {
+    const list = results.filter((rec) => !(hideDislikes && ratings[rec.c] === "dislike"));
+    const sorted = [...list];
+    if (sortBy === "title") {
+      sorted.sort(compareTitles);
+    } else if (sortBy === "theme") {
+      sorted.sort((a, b) => a.th - b.th || compareCodes(a, b));
+    } else if (sortBy === "rating") {
+      sorted.sort((a, b) => ratingRank(a, ratings) - ratingRank(b, ratings) || compareCodes(a, b));
+    } else {
+      sorted.sort(compareCodes);
+    }
+    return sorted;
+  }, [results, hideDislikes, ratings, sortBy]);
   const themeOptions = [
     {
       value: "all",
@@ -366,7 +445,13 @@ function App() {
       label: `${k.padStart(2, "0")} ${THEMES[Number(k)]}`,
     })),
   ];
-  const hasFilter = queryToks.length > 0 || topic !== "all" || picked.length > 0 || hideDislikes;
+  const hasFilter =
+    queryToks.length > 0 ||
+    topic !== "all" ||
+    picked.length > 0 ||
+    hideDislikes ||
+    docType !== "all" ||
+    showDuplicates;
   const toggleChip = (id) => {
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
@@ -407,21 +492,27 @@ function App() {
     try {
       const config = supabaseConfig();
       const active =
-        session.expires_at <= Math.floor(Date.now() / 1000) + 60
+        session && session.expires_at <= Math.floor(Date.now() / 1000) + 60
           ? await refreshStoredSession(config, session)
           : session;
-      setSession(active);
-      await supabaseRequest(config, "/auth/v1/logout", {
-        method: "POST",
-        accessToken: active.access_token,
-      });
-      window.localStorage.removeItem(RATING_SESSION_KEY);
+      if (active) {
+        await supabaseRequest(config, "/auth/v1/logout", {
+          method: "POST",
+          accessToken: active.access_token,
+        });
+      }
+    } catch (error) {
+      // Auch wenn das Abmelden beim Server fehlschlägt, wird die lokale Sitzung gelöscht.
+      setAuthError(error.message);
+    } finally {
+      try {
+        window.localStorage.removeItem(RATING_SESSION_KEY);
+      } catch {
+        // localStorage kann blockiert sein; die Sitzung im Speicher wird trotzdem beendet.
+      }
       setSession(null);
       setRatings({});
       setAuthPassword("");
-    } catch (error) {
-      setAuthError(error.message);
-    } finally {
       setAuthLoading(false);
     }
   };
@@ -475,6 +566,8 @@ function App() {
     setTopic("all");
     setPicked([]);
     setHideDislikes(false);
+    setDocType("all");
+    setShowDuplicates(false);
   };
   return (
     <Page
@@ -499,7 +592,31 @@ function App() {
           onChange={setQuery}
           placeholder="z. B. Lauch Kartoffel"
         />
-        <Select label="Thema" value={topic} onChange={setTopic} options={themeOptions} />
+        <div className="rz-filter-row">
+          <Select label="Thema" value={topic} onChange={setTopic} options={themeOptions} />
+          <Select
+            label="Typ"
+            value={docType}
+            onChange={setDocType}
+            options={[
+              { value: "all", label: `Alle (${typeCounts.all})` },
+              { value: "recipe", label: `${TYPE_LABELS.recipe} (${typeCounts.recipe})` },
+              { value: "collection", label: `${TYPE_LABELS.collection} (${typeCounts.collection})` },
+              { value: "reference", label: `${TYPE_LABELS.reference} (${typeCounts.reference})` },
+            ]}
+          />
+          <Select
+            label="Sortierung"
+            value={sortBy}
+            onChange={setSortBy}
+            options={[
+              { value: "code", label: "Rezeptnummer" },
+              { value: "title", label: "Titel A–Z" },
+              { value: "theme", label: "Thema" },
+              { value: "rating", label: "Bewertung" },
+            ]}
+          />
+        </div>
       </div>
       <div
         style={{
@@ -510,11 +627,40 @@ function App() {
         }}
       >
         <div
+          className="rz-chips-col"
           style={{
             flex: "1 1 260px",
             maxWidth: 440,
           }}
         >
+          {isMobile ? (
+            <button
+              type="button"
+              className="rz-chips-toggle"
+              aria-expanded={chipsOpen}
+              aria-controls="rz-chips-panel"
+              onClick={() => setChipsOpen((open) => !open)}
+              style={{
+                fontFamily: theme.font.family,
+                fontSize: theme.font.body2.fontSize,
+                color: theme.text.primary,
+                border: `1px solid ${theme.border.subtle}`,
+                background: theme.bg.base,
+              }}
+            >
+              <span className="rz-chips-toggle-title">
+                <span aria-hidden="true" className="rz-chips-chevron">
+                  {chipsOpen ? "▾" : "▸"}
+                </span>
+                Häufige Zutaten
+                {picked.length > 0 ? ` (${picked.length} ausgewählt)` : ""}
+              </span>
+              <span style={{ color: theme.text.secondary, fontSize: theme.font.caption.fontSize }}>
+                {chipsOpen ? "Ausblenden" : "Einblenden"}
+              </span>
+            </button>
+          ) : null}
+          <div id="rz-chips-panel" className="rz-chips-panel" hidden={isMobile && !chipsOpen}>
           <Section heading="Häufige Zutaten" collapsible={true} defaultOpen={true}>
             <div
               style={{
@@ -608,8 +754,10 @@ function App() {
             </div>
             {hasFilter ? <Button label="Zurücksetzen" onClick={resetFilters} /> : null}
           </Section>
+          </div>
         </div>
         <div
+          className="rz-results-col"
           style={{
             flex: "2 1 420px",
             minWidth: 280,
@@ -719,17 +867,30 @@ function App() {
                 }}
               >
                 <Text>{`${visibleResults.length} Treffer`}</Text>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: theme.font.caption.fontSize }}>
-                  <input
-                    type="checkbox"
-                    checked={hideDislikes}
-                    onChange={(event) => setHideDislikes(event.target.checked)}
-                  />
-                  Dislikes ausblenden
-                </label>
+                <div className="rz-results-options">
+                  {duplicateCount > 0 || showDuplicates ? (
+                    <label className="rz-check" style={{ fontSize: theme.font.caption.fontSize }}>
+                      <input
+                        type="checkbox"
+                        checked={showDuplicates}
+                        onChange={(event) => setShowDuplicates(event.target.checked)}
+                      />
+                      Duplikate anzeigen{duplicateCount > 0 ? ` (${duplicateCount})` : ""}
+                    </label>
+                  ) : null}
+                  <label className="rz-check" style={{ fontSize: theme.font.caption.fontSize }}>
+                    <input
+                      type="checkbox"
+                      checked={hideDislikes}
+                      onChange={(event) => setHideDislikes(event.target.checked)}
+                    />
+                    Dislikes ausblenden
+                  </label>
+                </div>
               </div>
-              <div style={{ overflowX: "auto" }}>
+              <div className="rz-table-wrap" style={{ overflowX: "auto" }}>
                 <table
+                  className="rz-table"
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
@@ -741,7 +902,7 @@ function App() {
                   <thead>
                     <tr style={{ borderBottom: `1px solid ${theme.border.subtle}`, textAlign: "left" }}>
                       <th scope="col" style={{ padding: "7px 8px 7px 0", fontWeight: theme.weight.semibold }}>Rezept</th>
-                      <th scope="col" style={{ padding: "7px 8px", fontWeight: theme.weight.semibold }}>Thema</th>
+                      <th scope="col" className="rz-col-theme" style={{ padding: "7px 8px", fontWeight: theme.weight.semibold }}>Thema</th>
                       <th scope="col" style={{ padding: "7px 0 7px 8px", fontWeight: theme.weight.semibold, textAlign: "right" }}>
                         Bewertung
                       </th>
@@ -778,6 +939,21 @@ function App() {
                         <div style={{ marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }}>
                           {rec.c}
                           {label ? ` · ${label}` : ""}
+                          <span className="rz-theme-inline">
+                            {" · "}
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                display: "inline-block",
+                                width: 7,
+                                height: 7,
+                                borderRadius: theme.radius.full,
+                                background: mark,
+                                marginRight: 4,
+                              }}
+                            />
+                            {THEMES[rec.th]}
+                          </span>
                         </div>
                         {hits.length > 0 ? (
                           <div style={{ marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }}>
@@ -790,7 +966,7 @@ function App() {
                           </div>
                         ) : null}
                       </td>
-                      <td style={{ padding: "8px", verticalAlign: "top", whiteSpace: "nowrap" }}>
+                      <td className="rz-col-theme" style={{ padding: "8px", verticalAlign: "top", whiteSpace: "nowrap" }}>
                         <span
                           aria-label={THEMES[rec.th]}
                           title={THEMES[rec.th]}
@@ -805,7 +981,7 @@ function App() {
                         />
                         {THEMES[rec.th]}
                       </td>
-                      <td style={{ padding: "8px 0 8px 8px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" }}>
+                      <td className="rz-col-rating" style={{ padding: "8px 0 8px 8px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" }}>
                         {["like", "dislike"].map((rating) => {
                           const selected = ratings[rec.c] === rating;
                           const color = rating === "like" ? theme.dataviz.categorical[0] : theme.dataviz.negative;
@@ -817,6 +993,7 @@ function App() {
                             <button
                               key={rating}
                               type="button"
+                              className="rz-rating-btn"
                               aria-label={label}
                               aria-pressed={selected}
                               title={`${label}${selected ? " — erneut klicken zum Entfernen" : ""}`}

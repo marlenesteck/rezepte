@@ -107,6 +107,38 @@ enthält passende zusätzliche Chips. Die Anwendung sucht weiterhin mit derselbe
 Titeln und `keywords`. Die Regeln und Prüfpunkte für künftig erstellte Rezept-PDFs stehen in
 [docs/pdf-formatierungsregeln.md](docs/pdf-formatierungsregeln.md).
 
+## Sortierung, Typ-Filter und Duplikate
+
+- **Sortierung** (Auswahl „Sortierung“ über der Ergebnisliste):
+  - `Rezeptnummer` (Standard): nach `code` aufsteigend, also `01-001`, `01-002`, … `13-030`.
+    Dadurch erscheinen auch die später ergänzten Einträge an ihrer richtigen Stelle.
+  - `Titel A–Z`: alphabetisch nach Titel (deutsch, Gross-/Kleinschreibung egal).
+  - `Thema`: nach Thema, innerhalb eines Themas nach Rezeptnummer.
+  - `Bewertung`: zuerst 👍 (Like), dann Einträge ohne Bewertung, zuletzt 👎 (Dislike);
+    innerhalb einer Gruppe nach Rezeptnummer. Ohne Bewertungen entspricht das der Rezeptnummer.
+- **Typ-Filter** („Typ“: Alle / Rezepte / Sammlungen / Referenzen): Der Typ stammt aus dem Feld
+  `documentType` in `data/recipes.json`. Fehlt das Feld (die ursprünglichen 420 Rezepte),
+  gilt der Eintrag als `recipe`. Insgesamt: 487 Rezepte (`recipe` oder ohne Feld),
+  16 Sammlungen (`collection`), 14 Referenzen (`reference`) = 517. Die Zahlen in der Auswahl
+  berücksichtigen die aktuelle Suche, das Thema, die Zutaten-Chips und die Duplikat-Einstellung.
+- **Duplikate**: Einträge mit dem Feld `duplicateOf` (aktuell nur `13-030` „Pilzrezepte (Kopie 2)“,
+  Duplikat von `13-025`) sind standardmässig ausgeblendet. Mit der Checkbox „Duplikate anzeigen“
+  über der Ergebnisliste werden sie eingeblendet. Standardmässig zeigt die Seite daher
+  516 Treffer (Sammlungen: 15).
+
+## Handy-Ansicht (bis 640 px Breite)
+
+Suche, Thema, Typ und Sortierung stehen oben. Die Zutaten-Chips („Häufige Zutaten“) sind
+eingeklappt und lassen sich über einen Knopf ein- und ausblenden; der Knopf zeigt die Anzahl
+ausgewählter Chips. In der Ergebnisliste entfällt die Spalte „Thema“, das Thema steht klein
+unter der Rezeptnummer. Die Bewertungs-Buttons sind mindestens 40 × 40 px gross.
+
+## Favicon
+
+`index.html` verweist auf verkleinerte Versionen von `data/Rezepte-Wiki.ico` (Original,
+unverändert): `data/favicon.ico` (16/32/48 px), `data/icon-192.png` (192 × 192 px) und
+`data/apple-touch-icon.png` (180 × 180 px, Symbol auf dem iPad-/iPhone-Home-Bildschirm).
+
 ## Oberfläche ändern
 
 - Direkt in `app.js` ändern (funktioniert ohne Werkzeuge, nach dem Neuladen sichtbar), **oder**

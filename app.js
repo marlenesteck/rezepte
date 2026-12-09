@@ -125,8 +125,45 @@ const RECIPES = DATA.recipes.map((r) => ({
   r: r.onedriveId,
   k: r.keywords ?? "",
   d: r.documentType ?? "recipe",
-  f: r.formatStatus ?? "standardized"
+  f: r.formatStatus ?? "standardized",
+  dup: r.duplicateOf ?? null
 }));
+const TYPE_LABELS = {
+  recipe: "Rezepte",
+  collection: "Sammlungen",
+  reference: "Referenzen"
+};
+function compareCodes(a, b) {
+  return a.c.localeCompare(b.c, "de", { numeric: true });
+}
+function compareTitles(a, b) {
+  return a.t.localeCompare(b.t, "de", { sensitivity: "base", numeric: true }) || compareCodes(a, b);
+}
+function ratingRank(rec, ratings) {
+  const value = ratings[rec.c];
+  if (value === "like") return 0;
+  if (value === "dislike") return 2;
+  return 1;
+}
+const MOBILE_QUERY = "(max-width: 640px)";
+function useIsMobile() {
+  const [mobile, setMobile] = useState(
+    () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(MOBILE_QUERY).matches
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return void 0;
+    const mq = window.matchMedia(MOBILE_QUERY);
+    const update = () => setMobile(mq.matches);
+    update();
+    if (mq.addEventListener) {
+      mq.addEventListener("change", update);
+      return () => mq.removeEventListener("change", update);
+    }
+    mq.addListener(update);
+    return () => mq.removeListener(update);
+  }, []);
+  return mobile;
+}
 const UMLAUT = {
   \u00E4: "ae",
   \u00F6: "oe",
@@ -249,6 +286,11 @@ function App() {
   const [authError, setAuthError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [savingRatings, setSavingRatings] = useState({});
+  const [docType, setDocType] = useState("all");
+  const [sortBy, setSortBy] = useState("code");
+  const [showDuplicates, setShowDuplicates] = useState(false);
+  const isMobile = useIsMobile();
+  const [chipsOpen, setChipsOpen] = useState(false);
   const backendConfigured = Boolean(
     window.__RECIPE_SUPABASE_CONFIG?.url && window.__RECIPE_SUPABASE_CONFIG?.anonKey
   );
@@ -306,7 +348,7 @@ function App() {
     const keys = activeChips.flatMap((c) => c.keys);
     return [...queryToks, ...keys];
   }, [queryToks, activeChips]);
-  const results = useMemo(() => {
+  const baseResults = useMemo(() => {
     return RECIPES.filter((rec) => {
       if (topic !== "all" && rec.th !== Number(topic)) return false;
       if (queryToks.length > 0 && !recipeMatches(rec, queryToks)) return false;
@@ -316,10 +358,37 @@ function App() {
       return true;
     });
   }, [topic, queryToks, activeChips]);
-  const visibleResults = useMemo(
-    () => results.filter((rec) => !(hideDislikes && ratings[rec.c] === "dislike")),
-    [results, hideDislikes, ratings]
-  );
+  const duplicateCount = useMemo(() => baseResults.filter((rec) => rec.dup).length, [baseResults]);
+  const typeCounts = useMemo(() => {
+    const counts = { all: 0, recipe: 0, collection: 0, reference: 0 };
+    for (const rec of baseResults) {
+      if (!showDuplicates && rec.dup) continue;
+      counts.all += 1;
+      if (counts[rec.d] !== void 0) counts[rec.d] += 1;
+    }
+    return counts;
+  }, [baseResults, showDuplicates]);
+  const results = useMemo(() => {
+    return baseResults.filter((rec) => {
+      if (!showDuplicates && rec.dup) return false;
+      if (docType !== "all" && rec.d !== docType) return false;
+      return true;
+    });
+  }, [baseResults, showDuplicates, docType]);
+  const visibleResults = useMemo(() => {
+    const list = results.filter((rec) => !(hideDislikes && ratings[rec.c] === "dislike"));
+    const sorted = [...list];
+    if (sortBy === "title") {
+      sorted.sort(compareTitles);
+    } else if (sortBy === "theme") {
+      sorted.sort((a, b) => a.th - b.th || compareCodes(a, b));
+    } else if (sortBy === "rating") {
+      sorted.sort((a, b) => ratingRank(a, ratings) - ratingRank(b, ratings) || compareCodes(a, b));
+    } else {
+      sorted.sort(compareCodes);
+    }
+    return sorted;
+  }, [results, hideDislikes, ratings, sortBy]);
   const themeOptions = [
     {
       value: "all",
@@ -330,7 +399,7 @@ function App() {
       label: `${k.padStart(2, "0")} ${THEMES[Number(k)]}`
     }))
   ];
-  const hasFilter = queryToks.length > 0 || topic !== "all" || picked.length > 0 || hideDislikes;
+  const hasFilter = queryToks.length > 0 || topic !== "all" || picked.length > 0 || hideDislikes || docType !== "all" || showDuplicates;
   const toggleChip = (id) => {
     setPicked((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   };
@@ -370,19 +439,23 @@ function App() {
     setAuthLoading(true);
     try {
       const config = supabaseConfig();
-      const active = session.expires_at <= Math.floor(Date.now() / 1e3) + 60 ? await refreshStoredSession(config, session) : session;
-      setSession(active);
-      await supabaseRequest(config, "/auth/v1/logout", {
-        method: "POST",
-        accessToken: active.access_token
-      });
-      window.localStorage.removeItem(RATING_SESSION_KEY);
-      setSession(null);
-      setRatings({});
-      setAuthPassword("");
+      const active = session && session.expires_at <= Math.floor(Date.now() / 1e3) + 60 ? await refreshStoredSession(config, session) : session;
+      if (active) {
+        await supabaseRequest(config, "/auth/v1/logout", {
+          method: "POST",
+          accessToken: active.access_token
+        });
+      }
     } catch (error) {
       setAuthError(error.message);
     } finally {
+      try {
+        window.localStorage.removeItem(RATING_SESSION_KEY);
+      } catch {
+      }
+      setSession(null);
+      setRatings({});
+      setAuthPassword("");
       setAuthLoading(false);
     }
   };
@@ -430,6 +503,8 @@ function App() {
     setTopic("all");
     setPicked([]);
     setHideDislikes(false);
+    setDocType("all");
+    setShowDuplicates(false);
   };
   return /* @__PURE__ */ React.createElement(
     Page,
@@ -460,7 +535,33 @@ function App() {
           placeholder: "z. B. Lauch Kartoffel"
         }
       ),
-      /* @__PURE__ */ React.createElement(Select, { label: "Thema", value: topic, onChange: setTopic, options: themeOptions })
+      /* @__PURE__ */ React.createElement("div", { className: "rz-filter-row" }, /* @__PURE__ */ React.createElement(Select, { label: "Thema", value: topic, onChange: setTopic, options: themeOptions }), /* @__PURE__ */ React.createElement(
+        Select,
+        {
+          label: "Typ",
+          value: docType,
+          onChange: setDocType,
+          options: [
+            { value: "all", label: `Alle (${typeCounts.all})` },
+            { value: "recipe", label: `${TYPE_LABELS.recipe} (${typeCounts.recipe})` },
+            { value: "collection", label: `${TYPE_LABELS.collection} (${typeCounts.collection})` },
+            { value: "reference", label: `${TYPE_LABELS.reference} (${typeCounts.reference})` }
+          ]
+        }
+      ), /* @__PURE__ */ React.createElement(
+        Select,
+        {
+          label: "Sortierung",
+          value: sortBy,
+          onChange: setSortBy,
+          options: [
+            { value: "code", label: "Rezeptnummer" },
+            { value: "title", label: "Titel A\u2013Z" },
+            { value: "theme", label: "Thema" },
+            { value: "rating", label: "Bewertung" }
+          ]
+        }
+      ))
     ),
     /* @__PURE__ */ React.createElement(
       "div",
@@ -475,12 +576,32 @@ function App() {
       /* @__PURE__ */ React.createElement(
         "div",
         {
+          className: "rz-chips-col",
           style: {
             flex: "1 1 260px",
             maxWidth: 440
           }
         },
-        /* @__PURE__ */ React.createElement(Section, { heading: "H\xE4ufige Zutaten", collapsible: true, defaultOpen: true }, /* @__PURE__ */ React.createElement(
+        isMobile ? /* @__PURE__ */ React.createElement(
+          "button",
+          {
+            type: "button",
+            className: "rz-chips-toggle",
+            "aria-expanded": chipsOpen,
+            "aria-controls": "rz-chips-panel",
+            onClick: () => setChipsOpen((open) => !open),
+            style: {
+              fontFamily: theme.font.family,
+              fontSize: theme.font.body2.fontSize,
+              color: theme.text.primary,
+              border: `1px solid ${theme.border.subtle}`,
+              background: theme.bg.base
+            }
+          },
+          /* @__PURE__ */ React.createElement("span", { className: "rz-chips-toggle-title" }, /* @__PURE__ */ React.createElement("span", { "aria-hidden": "true", className: "rz-chips-chevron" }, chipsOpen ? "\u25BE" : "\u25B8"), "H\xE4ufige Zutaten", picked.length > 0 ? ` (${picked.length} ausgew\xE4hlt)` : ""),
+          /* @__PURE__ */ React.createElement("span", { style: { color: theme.text.secondary, fontSize: theme.font.caption.fontSize } }, chipsOpen ? "Ausblenden" : "Einblenden")
+        ) : null,
+        /* @__PURE__ */ React.createElement("div", { id: "rz-chips-panel", className: "rz-chips-panel", hidden: isMobile && !chipsOpen }, /* @__PURE__ */ React.createElement(Section, { heading: "H\xE4ufige Zutaten", collapsible: true, defaultOpen: true }, /* @__PURE__ */ React.createElement(
           "div",
           {
             style: {
@@ -578,11 +699,12 @@ function App() {
               on ? `\u2713 ${chip.label}` : chip.label
             );
           })
-        ), hasFilter ? /* @__PURE__ */ React.createElement(Button, { label: "Zur\xFCcksetzen", onClick: resetFilters }) : null)
+        ), hasFilter ? /* @__PURE__ */ React.createElement(Button, { label: "Zur\xFCcksetzen", onClick: resetFilters }) : null))
       ),
       /* @__PURE__ */ React.createElement(
         "div",
         {
+          className: "rz-results-col",
           style: {
             flex: "2 1 420px",
             minWidth: 280
@@ -678,17 +800,25 @@ function App() {
             }
           },
           /* @__PURE__ */ React.createElement(Text, null, `${visibleResults.length} Treffer`),
-          /* @__PURE__ */ React.createElement("label", { style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: theme.font.caption.fontSize } }, /* @__PURE__ */ React.createElement(
+          /* @__PURE__ */ React.createElement("div", { className: "rz-results-options" }, duplicateCount > 0 || showDuplicates ? /* @__PURE__ */ React.createElement("label", { className: "rz-check", style: { fontSize: theme.font.caption.fontSize } }, /* @__PURE__ */ React.createElement(
+            "input",
+            {
+              type: "checkbox",
+              checked: showDuplicates,
+              onChange: (event) => setShowDuplicates(event.target.checked)
+            }
+          ), "Duplikate anzeigen", duplicateCount > 0 ? ` (${duplicateCount})` : "") : null, /* @__PURE__ */ React.createElement("label", { className: "rz-check", style: { fontSize: theme.font.caption.fontSize } }, /* @__PURE__ */ React.createElement(
             "input",
             {
               type: "checkbox",
               checked: hideDislikes,
               onChange: (event) => setHideDislikes(event.target.checked)
             }
-          ), "Dislikes ausblenden")
-        ), /* @__PURE__ */ React.createElement("div", { style: { overflowX: "auto" } }, /* @__PURE__ */ React.createElement(
+          ), "Dislikes ausblenden"))
+        ), /* @__PURE__ */ React.createElement("div", { className: "rz-table-wrap", style: { overflowX: "auto" } }, /* @__PURE__ */ React.createElement(
           "table",
           {
+            className: "rz-table",
             style: {
               width: "100%",
               borderCollapse: "collapse",
@@ -697,7 +827,7 @@ function App() {
               lineHeight: theme.font.body2.lineHeight
             }
           },
-          /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", { style: { borderBottom: `1px solid ${theme.border.subtle}`, textAlign: "left" } }, /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 8px 7px 0", fontWeight: theme.weight.semibold } }, "Rezept"), /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 8px", fontWeight: theme.weight.semibold } }, "Thema"), /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 0 7px 8px", fontWeight: theme.weight.semibold, textAlign: "right" } }, "Bewertung"))),
+          /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", { style: { borderBottom: `1px solid ${theme.border.subtle}`, textAlign: "left" } }, /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 8px 7px 0", fontWeight: theme.weight.semibold } }, "Rezept"), /* @__PURE__ */ React.createElement("th", { scope: "col", className: "rz-col-theme", style: { padding: "7px 8px", fontWeight: theme.weight.semibold } }, "Thema"), /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 0 7px 8px", fontWeight: theme.weight.semibold, textAlign: "right" } }, "Bewertung"))),
           /* @__PURE__ */ React.createElement("tbody", null, visibleResults.length === 0 ? /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { colSpan: 3, style: { padding: "12px 0", color: theme.text.secondary } }, "Keine Treffer mit dem aktuellen Filter.")) : null, visibleResults.map((rec) => {
             const url = pdfUrl(rec);
             const hits = matchingKeywords(rec, highlightToks);
@@ -712,7 +842,20 @@ function App() {
                 style: { color: theme.text.primary, textDecoration: "none" }
               },
               rec.t
-            ) : /* @__PURE__ */ React.createElement("span", null, rec.t), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, rec.c, label ? ` \xB7 ${label}` : ""), hits.length > 0 ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, hits.slice(0, 6).join(" \xB7 ")) : null, !url ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, "PDF-Link noch nicht hinterlegt") : null), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px", verticalAlign: "top", whiteSpace: "nowrap" } }, /* @__PURE__ */ React.createElement(
+            ) : /* @__PURE__ */ React.createElement("span", null, rec.t), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, rec.c, label ? ` \xB7 ${label}` : "", /* @__PURE__ */ React.createElement("span", { className: "rz-theme-inline" }, " \xB7 ", /* @__PURE__ */ React.createElement(
+              "span",
+              {
+                "aria-hidden": "true",
+                style: {
+                  display: "inline-block",
+                  width: 7,
+                  height: 7,
+                  borderRadius: theme.radius.full,
+                  background: mark,
+                  marginRight: 4
+                }
+              }
+            ), THEMES[rec.th])), hits.length > 0 ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, hits.slice(0, 6).join(" \xB7 ")) : null, !url ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, "PDF-Link noch nicht hinterlegt") : null), /* @__PURE__ */ React.createElement("td", { className: "rz-col-theme", style: { padding: "8px", verticalAlign: "top", whiteSpace: "nowrap" } }, /* @__PURE__ */ React.createElement(
               "span",
               {
                 "aria-label": THEMES[rec.th],
@@ -726,7 +869,7 @@ function App() {
                   marginRight: 6
                 }
               }
-            ), THEMES[rec.th]), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 0 8px 8px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" } }, ["like", "dislike"].map((rating) => {
+            ), THEMES[rec.th]), /* @__PURE__ */ React.createElement("td", { className: "rz-col-rating", style: { padding: "8px 0 8px 8px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" } }, ["like", "dislike"].map((rating) => {
               const selected = ratings[rec.c] === rating;
               const color = rating === "like" ? theme.dataviz.categorical[0] : theme.dataviz.negative;
               const label2 = rating === "like" ? "Als ausprobiert und gemocht markieren" : "Als ausprobiert und nicht gemocht markieren";
@@ -735,6 +878,7 @@ function App() {
                 {
                   key: rating,
                   type: "button",
+                  className: "rz-rating-btn",
                   "aria-label": label2,
                   "aria-pressed": selected,
                   title: `${label2}${selected ? " \u2014 erneut klicken zum Entfernen" : ""}`,
