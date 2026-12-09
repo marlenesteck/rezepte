@@ -265,8 +265,8 @@ function catColor(theme, cat) {
   if (cat === "fleisch") return c[1] ?? chart[1] ?? c[0];
   if (cat === "gemuese") return c[2] ?? chart[2] ?? c[0];
   if (cat === "kraeuter") return c[0] ?? chart[0];
-  if (cat === "milch") return theme.fill.accent;
-  if (cat === "fruechte") return theme.dataviz.sequential[2] ?? c[0] ?? theme.text.accentDeep;
+  if (cat === "milch") return "#A16207";
+  if (cat === "fruechte") return "#D6336C";
   if (cat === "ernaehrung") return theme.text.accentDeep;
   if (cat === "vorrat") return "#8E44AD";
   return c[0] ?? chart[0];
@@ -722,12 +722,14 @@ function App() {
             "form",
             {
               onSubmit: submitAuth,
+              className: "rz-auth-form",
               style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, width: "100%" }
             },
-            /* @__PURE__ */ React.createElement("strong", { style: { fontSize: theme.font.caption.fontSize, marginRight: 4 } }, "Ratings synchronisieren"),
+            /* @__PURE__ */ React.createElement("strong", { className: "rz-auth-title", style: { fontSize: theme.font.caption.fontSize, marginRight: 4 } }, "Ratings synchronisieren"),
             /* @__PURE__ */ React.createElement(
               "input",
               {
+                className: "rz-auth-input",
                 type: "email",
                 autoComplete: "email",
                 "aria-label": "E-Mail",
@@ -749,6 +751,7 @@ function App() {
             /* @__PURE__ */ React.createElement(
               "input",
               {
+                className: "rz-auth-input",
                 type: "password",
                 autoComplete: authMode === "sign-up" ? "new-password" : "current-password",
                 "aria-label": "Passwort",
@@ -767,11 +770,12 @@ function App() {
                 }
               }
             ),
-            /* @__PURE__ */ React.createElement("button", { type: "submit", disabled: authLoading, style: { padding: "6px 10px" } }, authLoading ? "Bitte warten \u2026" : authMode === "sign-up" ? "Konto erstellen" : "Anmelden"),
+            /* @__PURE__ */ React.createElement("button", { type: "submit", className: "rz-auth-btn", disabled: authLoading, style: { padding: "6px 10px" } }, authLoading ? "Bitte warten \u2026" : authMode === "sign-up" ? "Konto erstellen" : "Anmelden"),
             /* @__PURE__ */ React.createElement(
               "button",
               {
                 type: "button",
+                className: "rz-auth-btn",
                 disabled: authLoading,
                 onClick: () => setAuthMode(authMode === "sign-up" ? "sign-in" : "sign-up"),
                 style: { padding: "6px 10px" }

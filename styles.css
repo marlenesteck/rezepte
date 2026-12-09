@@ -320,3 +320,29 @@ html{color-scheme:light dark}
   border: 0 !important;
   border-radius: 0 !important;
 }
+
+/* Handy: Login-Formular "Ratings synchronisieren" sauber gestapelt:
+   Titel, E-Mail, Passwort je volle Breite, darunter die zwei Buttons in einer Zeile. */
+@media (max-width: 640px) {
+  .rz-auth-form {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px !important;
+    width: 100%;
+  }
+  .rz-auth-form > .rz-auth-title,
+  .rz-auth-form > .rz-auth-input {
+    grid-column: 1 / -1;
+    width: 100%;
+    box-sizing: border-box;
+    margin-right: 0 !important;
+  }
+  .rz-auth-form > .rz-auth-input {
+    min-height: 40px;
+    font-size: 16px; /* verhindert automatisches Zoomen auf iOS */
+  }
+  .rz-auth-form > .rz-auth-btn {
+    min-height: 40px;
+    width: 100%;
+  }
+}
