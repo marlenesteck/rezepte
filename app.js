@@ -343,10 +343,6 @@ function App() {
   }, [session]);
   const queryToks = useMemo(() => norm(query).split(" ").filter(Boolean), [query]);
   const activeChips = useMemo(() => CHIPS.filter((c) => picked.includes(c.id)), [picked]);
-  const highlightToks = useMemo(() => {
-    const keys = activeChips.flatMap((c) => c.keys);
-    return [...queryToks, ...keys];
-  }, [queryToks, activeChips]);
   const baseResults = useMemo(() => {
     return RECIPES.filter((rec) => {
       if (topic !== "all" && rec.th !== Number(topic)) return false;
@@ -820,35 +816,53 @@ function App() {
               lineHeight: theme.font.body2.lineHeight
             }
           },
-          /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", { style: { borderBottom: `1px solid ${theme.border.subtle}`, textAlign: "left" } }, /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 8px 7px 0", fontWeight: theme.weight.semibold } }, "Rezept"), /* @__PURE__ */ React.createElement("th", { scope: "col", className: "rz-col-theme", style: { padding: "7px 8px", fontWeight: theme.weight.semibold } }, "Thema"), /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 0 7px 8px", fontWeight: theme.weight.semibold, textAlign: "right" } }, "Bewertung"))),
+          /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", { className: "rz-head-row", style: { textAlign: "left" } }, /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 8px 7px 0", fontWeight: theme.weight.semibold } }, "Rezept"), /* @__PURE__ */ React.createElement("th", { scope: "col", className: "rz-col-theme", style: { padding: "7px 8px", fontWeight: theme.weight.semibold } }, "Thema"), /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 0 7px 8px", fontWeight: theme.weight.semibold, textAlign: "right" } }, "Bewertung"))),
           /* @__PURE__ */ React.createElement("tbody", null, visibleResults.length === 0 ? /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { colSpan: 3, style: { padding: "12px 0", color: theme.text.secondary } }, "Keine Treffer mit dem aktuellen Filter.")) : null, visibleResults.map((rec) => {
             const url = pdfUrl(rec);
-            const hits = matchingKeywords(rec, highlightToks);
             const mark = themeMark(theme, rec.th);
             const label = recordLabel(rec);
-            return /* @__PURE__ */ React.createElement("tr", { key: rec.c, style: { borderBottom: `1px solid ${theme.border.subtle}` } }, /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 8px 8px 0", verticalAlign: "top" } }, url ? /* @__PURE__ */ React.createElement(
-              "a",
+            return /* @__PURE__ */ React.createElement("tr", { key: rec.c, className: "rz-row" }, /* @__PURE__ */ React.createElement("td", { className: "rz-col-recipe", style: { padding: "4px 8px 4px 0", verticalAlign: "middle" } }, /* @__PURE__ */ React.createElement(
+              "div",
               {
-                href: url,
-                target: "_blank",
-                rel: "noopener noreferrer",
-                style: { color: theme.text.primary, textDecoration: "none" }
+                className: "rz-recipe-line",
+                title: [rec.t, rec.c, label].filter(Boolean).join(" \xB7 ")
               },
-              rec.t
-            ) : /* @__PURE__ */ React.createElement("span", null, rec.t), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, rec.c, label ? ` \xB7 ${label}` : "", /* @__PURE__ */ React.createElement("span", { className: "rz-theme-inline" }, " \xB7 ", /* @__PURE__ */ React.createElement(
-              "span",
-              {
-                "aria-hidden": "true",
-                style: {
-                  display: "inline-block",
-                  width: 7,
-                  height: 7,
-                  borderRadius: theme.radius.full,
-                  background: mark,
-                  marginRight: 4
-                }
-              }
-            ), THEMES[rec.th])), hits.length > 0 ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, hits.slice(0, 6).join(" \xB7 ")) : null, !url ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, "PDF-Link noch nicht hinterlegt") : null), /* @__PURE__ */ React.createElement("td", { className: "rz-col-theme", style: { padding: "8px", verticalAlign: "top", whiteSpace: "nowrap" } }, /* @__PURE__ */ React.createElement(
+              url ? /* @__PURE__ */ React.createElement(
+                "a",
+                {
+                  className: "rz-recipe-title",
+                  href: url,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                  style: { color: theme.text.primary, textDecoration: "none" }
+                },
+                rec.t
+              ) : /* @__PURE__ */ React.createElement("span", { className: "rz-recipe-title" }, rec.t),
+              /* @__PURE__ */ React.createElement(
+                "span",
+                {
+                  className: "rz-recipe-code",
+                  style: { color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }
+                },
+                rec.c
+              ),
+              label ? /* @__PURE__ */ React.createElement(
+                "span",
+                {
+                  className: "rz-recipe-label",
+                  style: { color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }
+                },
+                label
+              ) : null,
+              !url ? /* @__PURE__ */ React.createElement(
+                "span",
+                {
+                  className: "rz-recipe-nolink",
+                  style: { color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }
+                },
+                "kein PDF-Link"
+              ) : null
+            )), /* @__PURE__ */ React.createElement("td", { className: "rz-col-theme", style: { padding: "4px 8px", verticalAlign: "middle", whiteSpace: "nowrap" } }, /* @__PURE__ */ React.createElement(
               "span",
               {
                 "aria-label": THEMES[rec.th],
@@ -862,7 +876,7 @@ function App() {
                   marginRight: 6
                 }
               }
-            ), THEMES[rec.th]), /* @__PURE__ */ React.createElement("td", { className: "rz-col-rating", style: { padding: "8px 0 8px 8px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" } }, ["like", "dislike"].map((rating) => {
+            ), THEMES[rec.th]), /* @__PURE__ */ React.createElement("td", { className: "rz-col-rating", style: { padding: "2px 0 2px 8px", verticalAlign: "middle", textAlign: "right", whiteSpace: "nowrap" } }, ["like", "dislike"].map((rating) => {
               const selected = ratings[rec.c] === rating;
               const color = rating === "like" ? theme.dataviz.categorical[0] : theme.dataviz.negative;
               const label2 = rating === "like" ? "Als ausprobiert und gemocht markieren" : "Als ausprobiert und nicht gemocht markieren";

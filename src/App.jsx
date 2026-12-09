@@ -392,10 +392,6 @@ function App() {
   }, [session]);
   const queryToks = useMemo(() => norm(query).split(" ").filter(Boolean), [query]);
   const activeChips = useMemo(() => CHIPS.filter((c) => picked.includes(c.id)), [picked]);
-  const highlightToks = useMemo(() => {
-    const keys = activeChips.flatMap((c) => c.keys);
-    return [...queryToks, ...keys];
-  }, [queryToks, activeChips]);
   // Treffer ohne Typ-Filter (Basis für die Zähler im Typ-Filter).
   const baseResults = useMemo(() => {
     return RECIPES.filter((rec) => {
@@ -893,7 +889,7 @@ function App() {
                   }}
                 >
                   <thead>
-                    <tr style={{ borderBottom: `1px solid ${theme.border.subtle}`, textAlign: "left" }}>
+                    <tr className="rz-head-row" style={{ textAlign: "left" }}>
                       <th scope="col" style={{ padding: "7px 8px 7px 0", fontWeight: theme.weight.semibold }}>Rezept</th>
                       <th scope="col" className="rz-col-theme" style={{ padding: "7px 8px", fontWeight: theme.weight.semibold }}>Thema</th>
                       <th scope="col" style={{ padding: "7px 0 7px 8px", fontWeight: theme.weight.semibold, textAlign: "right" }}>
@@ -911,55 +907,53 @@ function App() {
                     ) : null}
                     {visibleResults.map((rec) => {
                   const url = pdfUrl(rec);
-                  const hits = matchingKeywords(rec, highlightToks);
                   const mark = themeMark(theme, rec.th);
                   const label = recordLabel(rec);
                   return (
-                    <tr key={rec.c} style={{ borderBottom: `1px solid ${theme.border.subtle}` }}>
-                      <td style={{ padding: "8px 8px 8px 0", verticalAlign: "top" }}>
-                        {url ? (
-                          <a
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: theme.text.primary, textDecoration: "none" }}
+                    <tr key={rec.c} className="rz-row">
+                      <td className="rz-col-recipe" style={{ padding: "4px 8px 4px 0", verticalAlign: "middle" }}>
+                        <div
+                          className="rz-recipe-line"
+                          title={[rec.t, rec.c, label].filter(Boolean).join(" · ")}
+                        >
+                          {url ? (
+                            <a
+                              className="rz-recipe-title"
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{ color: theme.text.primary, textDecoration: "none" }}
+                            >
+                              {rec.t}
+                            </a>
+                          ) : (
+                            <span className="rz-recipe-title">{rec.t}</span>
+                          )}
+                          <span
+                            className="rz-recipe-code"
+                            style={{ color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }}
                           >
-                            {rec.t}
-                          </a>
-                        ) : (
-                          <span>{rec.t}</span>
-                        )}
-                        <div style={{ marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }}>
-                          {rec.c}
-                          {label ? ` · ${label}` : ""}
-                          <span className="rz-theme-inline">
-                            {" · "}
-                            <span
-                              aria-hidden="true"
-                              style={{
-                                display: "inline-block",
-                                width: 7,
-                                height: 7,
-                                borderRadius: theme.radius.full,
-                                background: mark,
-                                marginRight: 4,
-                              }}
-                            />
-                            {THEMES[rec.th]}
+                            {rec.c}
                           </span>
+                          {label ? (
+                            <span
+                              className="rz-recipe-label"
+                              style={{ color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }}
+                            >
+                              {label}
+                            </span>
+                          ) : null}
+                          {!url ? (
+                            <span
+                              className="rz-recipe-nolink"
+                              style={{ color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }}
+                            >
+                              kein PDF-Link
+                            </span>
+                          ) : null}
                         </div>
-                        {hits.length > 0 ? (
-                          <div style={{ marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }}>
-                            {hits.slice(0, 6).join(" · ")}
-                          </div>
-                        ) : null}
-                        {!url ? (
-                          <div style={{ marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize }}>
-                            PDF-Link noch nicht hinterlegt
-                          </div>
-                        ) : null}
                       </td>
-                      <td className="rz-col-theme" style={{ padding: "8px", verticalAlign: "top", whiteSpace: "nowrap" }}>
+                      <td className="rz-col-theme" style={{ padding: "4px 8px", verticalAlign: "middle", whiteSpace: "nowrap" }}>
                         <span
                           aria-label={THEMES[rec.th]}
                           title={THEMES[rec.th]}
@@ -974,7 +968,7 @@ function App() {
                         />
                         {THEMES[rec.th]}
                       </td>
-                      <td className="rz-col-rating" style={{ padding: "8px 0 8px 8px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" }}>
+                      <td className="rz-col-rating" style={{ padding: "2px 0 2px 8px", verticalAlign: "middle", textAlign: "right", whiteSpace: "nowrap" }}>
                         {["like", "dislike"].map((rating) => {
                           const selected = ratings[rec.c] === rating;
                           const color = rating === "like" ? theme.dataviz.categorical[0] : theme.dataviz.negative;

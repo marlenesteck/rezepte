@@ -346,3 +346,101 @@ html{color-scheme:light dark}
     width: 100%;
   }
 }
+
+/* Ergebnistabelle: einzeilige Zeilen, keinerlei Linien/Rahmen (auch nicht aus dem Kit). */
+/* Doppelte Klasse = höhere Spezifität als die Kit-Regeln für Zellränder. */
+.rz-table.rz-table,
+.rz-table.rz-table :where(thead, tbody, tr),
+.rz-table.rz-table :where(th, td) {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: 0 !important;
+}
+.rz-table :where(th, td) {
+  vertical-align: middle !important;
+  padding-top: 3px !important;
+  padding-bottom: 3px !important;
+}
+.rz-recipe-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.rz-recipe-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rz-recipe-code,
+.rz-recipe-label,
+.rz-recipe-nolink {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.rz-recipe-label::before,
+.rz-recipe-nolink::before {
+  content: "· ";
+}
+/* Spaltenbreiten: Die Kit-Runtime setzt minmax(min-content, …); mit einzeiligen
+   (nowrap) Rezeptzeilen würde die erste Spalte sonst so breit wie der längste Titel
+   und Thema/Bewertung nach rechts aus dem sichtbaren Bereich schieben. */
+.rz-table.rz-table {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) max-content !important;
+}
+
+/* Sehr dezente Zebrastreifen statt Linien (tr ist im Kit-Grid display:contents,
+   deshalb bekommen die Zellen die Hintergrundfarbe). */
+.rz-table tbody tr.rz-row:nth-child(even) > :where(th, td) {
+  background: rgba(20, 20, 20, 0.025) !important;
+}
+.rz-table tbody tr.rz-row:hover > :where(th, td) {
+  background: rgba(20, 20, 20, 0.05) !important;
+}
+
+@media (max-width: 640px) {
+  .rz-theme-inline {
+    display: none !important;
+  }
+  /* Sammlung/Original-Hinweis und fehlender PDF-Link nur im title-Tooltip */
+  .rz-recipe-label,
+  .rz-recipe-nolink {
+    display: none;
+  }
+  .rz-table :where(th, td) {
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+  .rz-rating-btn {
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+}
+
+/* Handy: weiterhin nur 2 Spalten (Rezept | Bewertung). Muss nach der Desktop-Regel stehen. */
+@media (max-width: 640px) {
+  .rz-table.rz-table {
+    grid-template-columns: minmax(0, 1fr) max-content !important;
+  }
+}
+
+/* Handy: kein vertikales Zellen-Padding, damit die Zeile so hoch ist wie die
+   40px-Bewertungsbuttons (Touch-Ziel bleibt 40px). */
+@media (max-width: 640px) {
+  .rz-table.rz-table :where(th, td) {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+}
+
+/* Der Scroll-Schatten der Kit-Runtime (Verlauf am rechten Rand) wird per
+   eingesetztem <style> gesetzt und überdeckte auf schmalen Handys die
+   Bewertungsspalte. Für die Ergebnistabelle abschalten. */
+#root table.rz-table[data-cursor-scroll-fade] {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}

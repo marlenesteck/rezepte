@@ -169,14 +169,26 @@ Titeln und `keywords`. Die Regeln und Prüfpunkte für künftig erstellte Rezept
   `data/recipes.json` entfernt.
 
 Über der Ergebnistabelle stehen „N Treffer“ (links) und „Dislikes ausblenden“ (rechts) in einer
-einzigen Zeile ohne Rahmen; die Ergebnistabelle hat keinen äusseren Rahmen mehr.
+einzigen Zeile ohne Rahmen.
+
+**Einzeilige Ergebniszeilen:** Jede Ergebniszeile ist eine einzige Zeile: Rezeptname, dahinter
+die Rezeptnummer klein und gedämpft (z. B. „Ajvar-Sauce mit roten Linsen 01-001“). Auf dem
+Desktop folgt bei Sammlungen/Referenzen/Originalen noch der Hinweis „Sammlung · Original“.
+Ist ein Titel zu lang, wird er mit „…“ gekürzt; der vollständige Titel (mit Nummer und Hinweis)
+steht im Tooltip (`title`). Auf dem Handy entfallen der Hinweis und die frühere Themenzeile.
+Die früher bei einer Suche angezeigten Treffer-Stichwörter unter dem Titel werden nicht mehr
+angezeigt, damit die Zeilen einzeilig bleiben.
+
+Die Ergebnistabelle hat keinerlei Linien oder Rahmen mehr (kein äusserer Rahmen, keine Linien
+zwischen Zeilen oder Spalten). Zur besseren Lesbarkeit sind die Zeilen sehr dezent im
+Wechsel eingefärbt (Zebrastreifen) und werden beim Überfahren mit der Maus leicht hervorgehoben.
 
 ## Handy-Ansicht (bis 640 px Breite)
 
 Suche, Thema, Typ und Sortierung stehen oben. Die Zutaten-Chips („Häufige Zutaten“) sind
 eingeklappt und lassen sich über einen Knopf ein- und ausblenden; der Knopf zeigt die Anzahl
-ausgewählter Chips. In der Ergebnisliste entfällt die Spalte „Thema“, das Thema steht klein
-unter der Rezeptnummer. Die Bewertungs-Buttons sind mindestens 40 × 40 px gross.
+ausgewählter Chips. In der Ergebnisliste entfällt die Spalte „Thema“. Die Bewertungs-Buttons sind
+40 × 40 px gross.
 
 ## Favicon
 
