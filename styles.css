@@ -297,3 +297,26 @@ html{color-scheme:light dark}
     font-size: 18px;
   }
 }
+
+/* Zeile über der Ergebnistabelle: "N Treffer" links, "Dislikes ausblenden" rechts.
+   Immer eine Zeile, ohne Rahmen/Hintergrund. */
+.rz-results-bar {
+  flex-wrap: nowrap !important;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.rz-results-count,
+.rz-results-bar .rz-check {
+  white-space: nowrap;
+}
+.rz-results-count {
+  font-family: "XVF", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+}
+
+/* Kein Rahmen um die Ergebnistabelle (Kopfzeile Rezept | Thema | Bewertung
+   und Zeilen); die Trennlinien zwischen den Zeilen/Spalten bleiben. */
+.rz-table {
+  border: 0 !important;
+  border-radius: 0 !important;
+}

@@ -125,8 +125,7 @@ const RECIPES = DATA.recipes.map((r) => ({
   r: r.onedriveId,
   k: r.keywords ?? "",
   d: r.documentType ?? "recipe",
-  f: r.formatStatus ?? "standardized",
-  dup: r.duplicateOf ?? null
+  f: r.formatStatus ?? "standardized"
 }));
 const TYPE_LABELS = {
   recipe: "Rezepte",
@@ -269,7 +268,8 @@ function catColor(theme, cat) {
   if (cat === "milch") return theme.fill.accent;
   if (cat === "fruechte") return theme.dataviz.sequential[2] ?? c[0] ?? theme.text.accentDeep;
   if (cat === "ernaehrung") return theme.text.accentDeep;
-  return chart[3] ?? theme.text.accentDeep;
+  if (cat === "vorrat") return "#8E44AD";
+  return c[0] ?? chart[0];
 }
 function App() {
   const theme = useGrokTheme();
@@ -288,7 +288,6 @@ function App() {
   const [savingRatings, setSavingRatings] = useState({});
   const [docType, setDocType] = useState("all");
   const [sortBy, setSortBy] = useState("code");
-  const [showDuplicates, setShowDuplicates] = useState(false);
   const isMobile = useIsMobile();
   const [chipsOpen, setChipsOpen] = useState(false);
   const backendConfigured = Boolean(
@@ -358,23 +357,20 @@ function App() {
       return true;
     });
   }, [topic, queryToks, activeChips]);
-  const duplicateCount = useMemo(() => baseResults.filter((rec) => rec.dup).length, [baseResults]);
   const typeCounts = useMemo(() => {
     const counts = { all: 0, recipe: 0, collection: 0, reference: 0 };
     for (const rec of baseResults) {
-      if (!showDuplicates && rec.dup) continue;
       counts.all += 1;
       if (counts[rec.d] !== void 0) counts[rec.d] += 1;
     }
     return counts;
-  }, [baseResults, showDuplicates]);
+  }, [baseResults]);
   const results = useMemo(() => {
     return baseResults.filter((rec) => {
-      if (!showDuplicates && rec.dup) return false;
       if (docType !== "all" && rec.d !== docType) return false;
       return true;
     });
-  }, [baseResults, showDuplicates, docType]);
+  }, [baseResults, docType]);
   const visibleResults = useMemo(() => {
     const list = results.filter((rec) => !(hideDislikes && ratings[rec.c] === "dislike"));
     const sorted = [...list];
@@ -399,7 +395,7 @@ function App() {
       label: `${k.padStart(2, "0")} ${THEMES[Number(k)]}`
     }))
   ];
-  const hasFilter = queryToks.length > 0 || topic !== "all" || picked.length > 0 || hideDislikes || docType !== "all" || showDuplicates;
+  const hasFilter = queryToks.length > 0 || topic !== "all" || picked.length > 0 || hideDislikes || docType !== "all";
   const toggleChip = (id) => {
     setPicked((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   };
@@ -504,7 +500,6 @@ function App() {
     setPicked([]);
     setHideDislikes(false);
     setDocType("all");
-    setShowDuplicates(false);
   };
   return /* @__PURE__ */ React.createElement(
     Page,
@@ -790,24 +785,18 @@ function App() {
         results.length > 0 ? /* @__PURE__ */ React.createElement(Section, { heading: "Ergebnisse" }, /* @__PURE__ */ React.createElement(
           "div",
           {
+            className: "rz-results-bar",
             style: {
               display: "flex",
-              flexWrap: "wrap",
+              flexWrap: "nowrap",
               alignItems: "center",
               justifyContent: "space-between",
               gap: 8,
               marginBottom: 8
             }
           },
-          /* @__PURE__ */ React.createElement(Text, null, `${visibleResults.length} Treffer`),
-          /* @__PURE__ */ React.createElement("div", { className: "rz-results-options" }, duplicateCount > 0 || showDuplicates ? /* @__PURE__ */ React.createElement("label", { className: "rz-check", style: { fontSize: theme.font.caption.fontSize } }, /* @__PURE__ */ React.createElement(
-            "input",
-            {
-              type: "checkbox",
-              checked: showDuplicates,
-              onChange: (event) => setShowDuplicates(event.target.checked)
-            }
-          ), "Duplikate anzeigen", duplicateCount > 0 ? ` (${duplicateCount})` : "") : null, /* @__PURE__ */ React.createElement("label", { className: "rz-check", style: { fontSize: theme.font.caption.fontSize } }, /* @__PURE__ */ React.createElement(
+          /* @__PURE__ */ React.createElement("span", { className: "rz-results-count" }, `${visibleResults.length} Treffer`),
+          /* @__PURE__ */ React.createElement("div", { className: "rz-results-options" }, /* @__PURE__ */ React.createElement("label", { className: "rz-check", style: { fontSize: theme.font.caption.fontSize } }, /* @__PURE__ */ React.createElement(
             "input",
             {
               type: "checkbox",

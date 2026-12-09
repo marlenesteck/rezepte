@@ -156,7 +156,6 @@ const RECIPES = DATA.recipes.map((r) => ({
   k: r.keywords ?? "",
   d: r.documentType ?? "recipe",
   f: r.formatStatus ?? "standardized",
-  dup: r.duplicateOf ?? null,
 }));
 
 // Eintragsart für den Typ-Filter: Feld documentType (recipe | collection | reference).
@@ -308,7 +307,11 @@ function catColor(theme, cat) {
   if (cat === "milch") return theme.fill.accent;
   if (cat === "fruechte") return theme.dataviz.sequential[2] ?? c[0] ?? theme.text.accentDeep;
   if (cat === "ernaehrung") return theme.text.accentDeep;
-  return chart[3] ?? theme.text.accentDeep;
+  // "Backen & Vorrat": eigene, deckende Farbe. Der Rückgriff auf chart[3] ist halbtransparent
+  // (fill.secondary); zusammen mit dem angehängten Alpha ergab das ein ungültiges
+  // background, sodass nach dem Abwählen die schwarze Auswahlfarbe stehen blieb.
+  if (cat === "vorrat") return "#8E44AD";
+  return c[0] ?? chart[0];
 }
 function App() {
   const theme = useGrokTheme();
@@ -327,7 +330,6 @@ function App() {
   const [savingRatings, setSavingRatings] = useState({});
   const [docType, setDocType] = useState("all");
   const [sortBy, setSortBy] = useState("code");
-  const [showDuplicates, setShowDuplicates] = useState(false);
   const isMobile = useIsMobile();
   const [chipsOpen, setChipsOpen] = useState(false);
   const backendConfigured = Boolean(
@@ -393,7 +395,7 @@ function App() {
     const keys = activeChips.flatMap((c) => c.keys);
     return [...queryToks, ...keys];
   }, [queryToks, activeChips]);
-  // Treffer ohne Typ-Filter und ohne Duplikat-Filter (Basis für die Zähler im Typ-Filter).
+  // Treffer ohne Typ-Filter (Basis für die Zähler im Typ-Filter).
   const baseResults = useMemo(() => {
     return RECIPES.filter((rec) => {
       if (topic !== "all" && rec.th !== Number(topic)) return false;
@@ -404,23 +406,20 @@ function App() {
       return true;
     });
   }, [topic, queryToks, activeChips]);
-  const duplicateCount = useMemo(() => baseResults.filter((rec) => rec.dup).length, [baseResults]);
   const typeCounts = useMemo(() => {
     const counts = { all: 0, recipe: 0, collection: 0, reference: 0 };
     for (const rec of baseResults) {
-      if (!showDuplicates && rec.dup) continue;
       counts.all += 1;
       if (counts[rec.d] !== undefined) counts[rec.d] += 1;
     }
     return counts;
-  }, [baseResults, showDuplicates]);
+  }, [baseResults]);
   const results = useMemo(() => {
     return baseResults.filter((rec) => {
-      if (!showDuplicates && rec.dup) return false;
       if (docType !== "all" && rec.d !== docType) return false;
       return true;
     });
-  }, [baseResults, showDuplicates, docType]);
+  }, [baseResults, docType]);
   const visibleResults = useMemo(() => {
     const list = results.filter((rec) => !(hideDislikes && ratings[rec.c] === "dislike"));
     const sorted = [...list];
@@ -450,8 +449,7 @@ function App() {
     topic !== "all" ||
     picked.length > 0 ||
     hideDislikes ||
-    docType !== "all" ||
-    showDuplicates;
+    docType !== "all";
   const toggleChip = (id) => {
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
@@ -567,7 +565,6 @@ function App() {
     setPicked([]);
     setHideDislikes(false);
     setDocType("all");
-    setShowDuplicates(false);
   };
   return (
     <Page
@@ -857,27 +854,18 @@ function App() {
           {results.length > 0 ? (
             <Section heading="Ergebnisse">
               <div
+                className="rz-results-bar"
                 style={{
                   display: "flex",
-                  flexWrap: "wrap",
+                  flexWrap: "nowrap",
                   alignItems: "center",
                   justifyContent: "space-between",
                   gap: 8,
                   marginBottom: 8,
                 }}
               >
-                <Text>{`${visibleResults.length} Treffer`}</Text>
+                <span className="rz-results-count">{`${visibleResults.length} Treffer`}</span>
                 <div className="rz-results-options">
-                  {duplicateCount > 0 || showDuplicates ? (
-                    <label className="rz-check" style={{ fontSize: theme.font.caption.fontSize }}>
-                      <input
-                        type="checkbox"
-                        checked={showDuplicates}
-                        onChange={(event) => setShowDuplicates(event.target.checked)}
-                      />
-                      Duplikate anzeigen{duplicateCount > 0 ? ` (${duplicateCount})` : ""}
-                    </label>
-                  ) : null}
                   <label className="rz-check" style={{ fontSize: theme.font.caption.fontSize }}>
                     <input
                       type="checkbox"

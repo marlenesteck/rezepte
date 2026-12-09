@@ -10,6 +10,35 @@ Die Seite wurde ursprünglich von Grok Bot als „Canvas“-Seite erstellt und u
 wurde aus der im Browser gespeicherten Seite rekonstruiert (siehe `original/`) und läuft
 ohne Grok-Konto und ohne Login.
 
+## Wo ist was / Links
+
+| Was | Wo |
+|-----|----|
+| Live-Seite | <https://marlenesteck.github.io/rezepte/> |
+| GitHub-Repo (Code und Daten) | <https://github.com/marlenesteck/rezepte> |
+| GitHub-Pages-Einstellungen | <https://github.com/marlenesteck/rezepte/settings/pages> |
+| Supabase-Dashboard (Projekt „rezepte“, Ref `lucqiyirhvjfyzhruoly`, Region Zürich, Free-Plan, Organisation „Marlene“) | <https://supabase.com/dashboard/project/lucqiyirhvjfyzhruoly> |
+| Supabase: Benutzerkonten der Seite (Auth users) | <https://supabase.com/dashboard/project/lucqiyirhvjfyzhruoly/auth/users> |
+| Supabase: Auth-URL-Konfiguration (Site URL, Redirect URLs) | <https://supabase.com/dashboard/project/lucqiyirhvjfyzhruoly/auth/url-configuration> |
+| Supabase: Tabellen-Editor (`recipe_ratings`) | <https://supabase.com/dashboard/project/lucqiyirhvjfyzhruoly/editor> |
+
+Die Anmeldung im Supabase-Dashboard erfolgt mit dem GitHub-Konto **marlenesteck** (Marlene als
+Administratorin). Dieses Admin-Konto ist getrennt von den Benutzerkonten der Seite: Wer
+Bewertungen speichern will, registriert sich auf der Seite unter „Ratings synchronisieren“ mit
+E-Mail und Passwort. Diese Konten erscheinen im Dashboard unter **Auth users**.
+
+### Was ändere ich wo?
+
+| Ändern | Wo |
+|--------|----|
+| Rezepte, Titel, Themen, Suchbegriffe (`keywords`), Zutaten-Chips | [`data/recipes.json`](data/recipes.json) |
+| Oberfläche und Logik (Suche, Filter, Sortierung, Bewertungen) | [`src/App.jsx`](src/App.jsx), danach neu übersetzen: `npx esbuild src/App.jsx --jsx=transform --format=esm --outfile=app.js` (erzeugt `app.js`) |
+| Darstellung (Farben, Abstände, Handy-Layout) | [`styles.css`](styles.css) |
+| Supabase-Projekt-URL und öffentlicher Schlüssel | [`index.html`](index.html), `window.__RECIPE_SUPABASE_CONFIG` |
+| Datenbankschema und Zugriffsregeln (RLS) | [`supabase/setup.sql`](supabase/setup.sql); im Projekt angewendet als Migrationen `recipe_ratings_init` und `recipe_ratings_harden` |
+| Anmeldung, E-Mail-Bestätigung, Site URL | Supabase-Dashboard → Authentication (siehe Links oben) |
+| Veröffentlichung | Push auf `main` im GitHub-Repo; GitHub Pages liefert den Inhalt von `main` aus |
+
 ## Veröffentlichung und Zugriff
 
 Das Repository enthält eine statische Seite, die GitHub Pages direkt ausliefern kann. Auf
@@ -25,35 +54,50 @@ Betrieb nicht erforderlich.
 
 ## Bewertungen und geräteübergreifende Synchronisierung
 
-Die Bewertungen werden nicht in `data/recipes.json` gespeichert. Für den Sync zwischen PC,
-Handy und iPad benötigt die statische GitHub-Pages-Seite ein eigenes Supabase-Projekt und
-einen Login. Ohne diese einmalige Einrichtung bleiben die Suchfunktionen verfügbar, die
-Rating-Buttons sind aber nicht nutzbar.
+Die Bewertungen (👍/👎) werden nicht in `data/recipes.json` gespeichert, sondern pro
+Benutzerkonto in der Supabase-Tabelle `public.recipe_ratings`. So sind sie auf PC, Handy und
+iPad gleich, sobald man sich mit demselben Konto anmeldet.
 
-1. Ein Supabase-Konto und ein Projekt erstellen. In **Authentication → URL Configuration**
+**Stand: eingerichtet.** Das Supabase-Projekt „rezepte“ (`lucqiyirhvjfyzhruoly`, Zürich) ist
+angelegt, die Tabelle mit Row Level Security (RLS) ist erstellt, und Projekt-URL sowie der
+öffentliche Publishable Key (`sb_publishable_…`) stehen in `index.html` bei
+`window.__RECIPE_SUPABASE_CONFIG`. Die Seite zeigt deshalb das Formular „Ratings
+synchronisieren“ (Anmelden / Registrieren). Ohne Anmeldung sind die Bewertungs-Buttons
+deaktiviert; Suche und Filter funktionieren immer.
+
+Zugriffsregeln: Nur angemeldete Benutzer (`authenticated`) dürfen die Tabelle lesen und
+ändern, und nur ihre eigenen Zeilen (`(select auth.uid()) = user_id`). Nicht angemeldete
+Besucher (`anon`) haben keinen Zugriff auf die Tabelle. **Niemals** einen `service_role`- oder
+Secret-Key in die Website oder dieses Repository eintragen; der Publishable Key ist öffentlich
+und dafür vorgesehen.
+
+**Bewertungen nutzen:**
+1. Auf der Seite unter „Ratings synchronisieren“ auf **Registrieren** klicken, E-Mail und
+   Passwort eingeben und **Konto erstellen** wählen.
+2. Die Bestätigungs-E-Mail von Supabase öffnen und den Link anklicken (E-Mail-Bestätigung ist
+   aktiviert).
+3. Zurück auf der Seite mit derselben E-Mail und demselben Passwort **Anmelden**. Danach sind
+   die 👍/👎-Buttons aktiv.
+
+Auf allen Geräten dasselbe Konto verwenden. Beim Öffnen und erneuten Fokussieren der Seite
+werden die Bewertungen geladen; Änderungen werden direkt gespeichert. Das Passwort kann nicht
+auf der Website zurückgesetzt werden; dafür die Passwort-Wiederherstellung in Supabase Auth
+verwenden.
+
+### Neu aufsetzen (falls nötig)
+
+1. Ein Supabase-Konto und ein Projekt erstellen. Unter **Authentication → URL Configuration**
    als Site URL `https://marlenesteck.github.io/rezepte/` eintragen und dieselbe URL als
    Redirect URL erlauben.
-2. Im Supabase SQL Editor den Inhalt von [`supabase/setup.sql`](supabase/setup.sql) ausführen.
-   Die Tabelle speichert pro angemeldetem Konto und Rezept genau ein `like` oder `dislike`.
-   Row Level Security (RLS) beschränkt Lesen und Ändern auf das eigene Konto.
-3. Unter **Project Settings → API Keys** die Projekt-URL und den öffentlichen Client-Key
-   (`anon`/Publishable Key) kopieren und in `index.html` bei
-   `window.__RECIPE_SUPABASE_CONFIG` eintragen. **Niemals** einen `service_role`-Key in die
-   Website eintragen oder veröffentlichen.
-4. Die geänderte Seite auf GitHub Pages veröffentlichen. Auf allen Geräten mit demselben
-   E-Mail-/Passwort-Konto anmelden. Beim Öffnen und erneuten Fokussieren werden die Ratings
-   vom Backend geladen; Änderungen werden direkt gespeichert.
+2. Im Supabase SQL Editor den Inhalt von [`supabase/setup.sql`](supabase/setup.sql) ausführen
+   (Tabelle `recipe_ratings`, RLS, Policies nur für `authenticated`, kein Zugriff für `anon`).
+3. Unter **Project Settings → API Keys** die Projekt-URL und den öffentlichen Publishable Key
+   in `index.html` bei `window.__RECIPE_SUPABASE_CONFIG` eintragen und auf GitHub Pages
+   veröffentlichen.
 
-E-Mail-Bestätigung kann in Supabase Auth aktiviert sein. In diesem Fall nach der Registrierung
-die Bestätigungs-E-Mail öffnen und sich danach anmelden. Nutzerkonten und Ratings sind pro
-Login getrennt. Das Passwort kann nicht von dieser Website zurückgesetzt werden; dafür die
-Passwort-Wiederherstellung in Supabase Auth verwenden.
-
-Supabase listet einen Free-Tier mit 0 $/Monat und begrenzten Kontingenten; inaktive Free-Projekte
-können nach einer Woche pausiert werden. Bedingungen und Limits können sich ändern; aktuelle
-Angaben stehen auf der [Supabase-Preisseite](https://supabase.com/pricing). Das Konto/Projekt
-und die Eintragung der Konfiguration muss die Betreiberin selbst vornehmen; die Website kann
-das nicht sicher oder in ihrem Namen erledigen.
+Supabase hat einen Free-Plan mit 0 $/Monat und begrenzten Kontingenten; inaktive Free-Projekte
+können nach einer Woche pausiert werden. Aktuelle Bedingungen stehen auf der
+[Supabase-Preisseite](https://supabase.com/pricing).
 
 ## Struktur
 
@@ -61,7 +105,7 @@ das nicht sicher oder in ihrem Namen erledigen.
 index.html          Einstiegsseite: lädt styles.css, die Runtime und app.js
 app.js              App-Logik (React, als React.createElement(...) übersetzt) – wird ausgeführt
 src/App.jsx         Dieselbe App-Logik als lesbares JSX (wird nicht direkt geladen)
-data/recipes.json   517 Suchdatensätze, Themen und Zutaten-Chips – hier Einträge bearbeiten
+data/recipes.json   516 Suchdatensätze, Themen und Zutaten-Chips – hier Einträge bearbeiten
 supabase/setup.sql  Tabelle und RLS-Regeln für private Rezeptbewertungen
 styles.css          Basis-Styles des Canvas-Rahmens und Styles des Grok-UI-Kits
 fonts/              Schriftarten XVF und XVF Mono (aus der gespeicherten Seite extrahiert)
@@ -96,7 +140,7 @@ In `data/recipes.json` steht pro Rezept, Sammlung oder Referenzdokument ein Eint
 
 Die `keywords` verbinden die ursprünglichen Suchbegriffe mit normalisierten Zutaten-Tags aus
 den 420 standardisierten Rezept-PDFs und weiteren indexierten Originaldokumenten. Der Index
-enthält 517 Einträge: 487 Rezepte, 16 Sammlungen und 14 Referenzdokumente. Insgesamt 250
+enthält 516 Einträge: 487 Rezepte, 15 Sammlungen und 14 Referenzdokumente. Insgesamt 250
 Rezeptdatensätze tragen den vorsichtig geprüften Ernährungs-Tag `vegetarisch`; davon stammen
 11 aus den zusätzlich indexierten Originalen. Die Prüfung basiert auf den vorhandenen
 PDF-Zutaten; sie kann nicht ausgewiesene Produktbestandteile nicht berücksichtigen und ist
@@ -107,10 +151,10 @@ enthält passende zusätzliche Chips. Die Anwendung sucht weiterhin mit derselbe
 Titeln und `keywords`. Die Regeln und Prüfpunkte für künftig erstellte Rezept-PDFs stehen in
 [docs/pdf-formatierungsregeln.md](docs/pdf-formatierungsregeln.md).
 
-## Sortierung, Typ-Filter und Duplikate
+## Sortierung und Typ-Filter
 
 - **Sortierung** (Auswahl „Sortierung“ über der Ergebnisliste):
-  - `Rezeptnummer` (Standard): nach `code` aufsteigend, also `01-001`, `01-002`, … `13-030`.
+  - `Rezeptnummer` (Standard): nach `code` aufsteigend, also `01-001`, `01-002`, … `13-029`.
     Dadurch erscheinen auch die später ergänzten Einträge an ihrer richtigen Stelle.
   - `Titel A–Z`: alphabetisch nach Titel (deutsch, Gross-/Kleinschreibung egal).
   - `Thema`: nach Thema, innerhalb eines Themas nach Rezeptnummer.
@@ -119,12 +163,13 @@ Titeln und `keywords`. Die Regeln und Prüfpunkte für künftig erstellte Rezept
 - **Typ-Filter** („Typ“: Alle / Rezepte / Sammlungen / Referenzen): Der Typ stammt aus dem Feld
   `documentType` in `data/recipes.json`. Fehlt das Feld (die ursprünglichen 420 Rezepte),
   gilt der Eintrag als `recipe`. Insgesamt: 487 Rezepte (`recipe` oder ohne Feld),
-  16 Sammlungen (`collection`), 14 Referenzen (`reference`) = 517. Die Zahlen in der Auswahl
-  berücksichtigen die aktuelle Suche, das Thema, die Zutaten-Chips und die Duplikat-Einstellung.
-- **Duplikate**: Einträge mit dem Feld `duplicateOf` (aktuell nur `13-030` „Pilzrezepte (Kopie 2)“,
-  Duplikat von `13-025`) sind standardmässig ausgeblendet. Mit der Checkbox „Duplikate anzeigen“
-  über der Ergebnisliste werden sie eingeblendet. Standardmässig zeigt die Seite daher
-  516 Treffer (Sammlungen: 15).
+  15 Sammlungen (`collection`), 14 Referenzen (`reference`) = 516. Die Zahlen in der Auswahl
+  berücksichtigen die aktuelle Suche, das Thema und die Zutaten-Chips.
+- Der doppelte Eintrag `13-030` „Pilzrezepte (Kopie 2)“ (Duplikat von `13-025`) wurde aus
+  `data/recipes.json` entfernt.
+
+Über der Ergebnistabelle stehen „N Treffer“ (links) und „Dislikes ausblenden“ (rechts) in einer
+einzigen Zeile ohne Rahmen; die Ergebnistabelle hat keinen äusseren Rahmen mehr.
 
 ## Handy-Ansicht (bis 640 px Breite)
 
