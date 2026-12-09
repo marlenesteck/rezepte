@@ -4,3 +4,6 @@ Thumbs.db
 node_modules/
 *.log
 original/
+_Migration/
+_Quellenmaterial/
+_archive/

@@ -1,8 +1,9 @@
 # Zutatensuche Ungekocht
 
 Rezeptübersicht mit Zutatensuche: Man sucht nach einer oder mehreren Zutaten (Textfeld oder
-Zutaten-Chips), filtert nach Thema, und ein Klick auf ein Rezept öffnet das zugehörige
-Rezept-PDF in OneDrive.
+Zutaten-Chips), filtert nach Thema, und ein Klick auf einen verknüpften Eintrag öffnet das
+zugehörige PDF in OneDrive. Der Index umfasst Rezepte, Sammlungen und Referenzdokumente;
+Einträge ohne verifizierten OneDrive-Link werden sichtbar markiert.
 
 Die Seite wurde ursprünglich von Grok Bot als „Canvas“-Seite erstellt und unter
 `zutatensuche-ungekocht-iaia.pages.grok.bot` veröffentlicht (Login-geschützt). Dieses Projekt
@@ -18,8 +19,9 @@ liegen weiterhin in OneDrive und benötigen dort die passenden Zugriffsrechte.
 
 Die statische Seite kann nicht auf lokale OneDrive-Ordner zugreifen oder PowerShell-Skripte
 starten. Neue Rezeptdaten müssen daher am PC in den Index übernommen und anschliessend ins
-GitHub-Pages-Repository veröffentlicht werden. Der frühere lokale Importprozess bleibt im
-Archivordner neben diesem Repository erhalten.
+GitHub-Pages-Repository veröffentlicht werden. Der frühere lokale Importprozess liegt im
+ignorierten Archivordner innerhalb dieses Repositorys. Ein lokaler Webserver ist für den
+Betrieb nicht erforderlich.
 
 ## Struktur
 
@@ -27,7 +29,7 @@ Archivordner neben diesem Repository erhalten.
 index.html          Einstiegsseite: lädt styles.css, die Runtime und app.js
 app.js              App-Logik (React, als React.createElement(...) übersetzt) – wird ausgeführt
 src/App.jsx         Dieselbe App-Logik als lesbares JSX (wird nicht direkt geladen)
-data/recipes.json   Alle Rezeptdaten, Themen und Zutaten-Chips – hier Rezepte bearbeiten
+data/recipes.json   517 Suchdatensätze, Themen und Zutaten-Chips – hier Einträge bearbeiten
 styles.css          Basis-Styles des Canvas-Rahmens und Styles des Grok-UI-Kits
 fonts/              Schriftarten XVF und XVF Mono (aus der gespeicherten Seite extrahiert)
 vendor/
@@ -36,42 +38,36 @@ vendor/
 original/           Die unveränderten, im Browser gespeicherten Dateien
 ```
 
-## Starten
+## Einträge bearbeiten
 
-Die Seite lädt `data/recipes.json` per `fetch`, deshalb muss sie über einen lokalen
-Webserver laufen (Doppelklick auf `index.html` funktioniert nicht):
-
-```bash
-cd ~/Dev/rezepte
-python3 -m http.server 8000
-```
-
-Dann im Browser öffnen: <http://localhost:8000/>
-
-## Rezepte bearbeiten
-
-In `data/recipes.json` steht pro Rezept ein Eintrag, eine Zeile:
+In `data/recipes.json` steht pro Rezept, Sammlung oder Referenzdokument ein Eintrag:
 
 | Feld         | Bedeutung                                                                 |
 |--------------|---------------------------------------------------------------------------|
 | `code`       | Rezeptnummer `TT-NNN` (TT = Themennummer), z. B. `01-001`                  |
 | `title`      | Titel des Rezepts                                                          |
 | `theme`      | Themennummer (siehe `themes`)                                              |
-| `onedriveId` | ID des Rezept-PDFs in OneDrive (der Link wird daraus zusammengesetzt)       |
+| `onedriveId` | Optionale ID des PDFs in OneDrive (nur bei verifiziertem Link)                 |
 | `keywords`   | Suchbegriffe: kleingeschrieben, ohne Umlaute (`ae`, `oe`, `ue`), mit Leerzeichen getrennt |
+| `documentType` | `recipe`, `collection` oder `reference`                                    |
+| `formatStatus` | `standardized` oder `original`                                             |
+| `pdfFileName` | Dateiname für Originaldokumente, sofern vorhanden                          |
 
 - **Neues Rezept:** eine Zeile in `recipes` ergänzen (Komma am Ende der vorherigen Zeile nicht vergessen).
 - **Zutaten-Chips** („Häufige Zutaten“) stehen unter `ingredientChips` mit `keys` (Suchbegriffe, auf die der Chip reagiert) und `cat` (Kategorie für die Farbe, siehe `ingredientCategories`).
+- Die Buttons werden automatisch nach der Reihenfolge in `ingredientCategories` gruppiert und innerhalb jeder Kategorie alphabetisch sortiert. Neue Chips brauchen daher nur die passende `cat`-Zuordnung.
 - Das **Thema** ergibt sich normalerweise aus den ersten zwei Ziffern von `code`, wird aber aus dem Feld `theme` gelesen.
 - Nach dem Speichern die Seite im Browser neu laden.
 
 ## Herkunft der Such-Tags
 
 Die `keywords` verbinden die ursprünglichen Suchbegriffe mit normalisierten Zutaten-Tags aus
-den 420 vorhandenen Rezept-PDFs. Doppelte Begriffe wurden entfernt. Zusätzlich sind 239
-Rezepte mit dem vorsichtig geprüften Ernährungs-Tag `vegetarisch` markiert. Die Prüfung
-basiert auf den vorhandenen PDF-Zutaten; sie kann nicht ausgewiesene Produktbestandteile
-nicht berücksichtigen und ist keine Garantie für spezielle Ernährungsanforderungen.
+den 420 standardisierten Rezept-PDFs und weiteren indexierten Originaldokumenten. Der Index
+enthält 517 Einträge: 487 Rezepte, 16 Sammlungen und 14 Referenzdokumente. Insgesamt 250
+Rezeptdatensätze tragen den vorsichtig geprüften Ernährungs-Tag `vegetarisch`; davon stammen
+11 aus den zusätzlich indexierten Originalen. Die Prüfung basiert auf den vorhandenen
+PDF-Zutaten; sie kann nicht ausgewiesene Produktbestandteile nicht berücksichtigen und ist
+keine Garantie für spezielle Ernährungsanforderungen.
 
 Die Zutaten-Chips wurden um 28 häufige Begriffe erweitert; die Kategorie „Backen & Vorrat“
 enthält passende zusätzliche Chips. Die Anwendung sucht weiterhin mit derselben Logik in

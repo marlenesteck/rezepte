@@ -23,7 +23,14 @@ async function loadData() {
 const DATA = await loadData();
 const THEMES = DATA.themes;
 const CAT_LABELS = DATA.ingredientCategories;
-const CHIPS = DATA.ingredientChips;
+const CATEGORY_ORDER = new Map(CAT_LABELS.map((category, index) => [category.id, index]));
+const CHIPS = [...DATA.ingredientChips].sort((a, b) => {
+  const categoryDifference =
+    (CATEGORY_ORDER.get(a.cat) ?? Number.MAX_SAFE_INTEGER) -
+    (CATEGORY_ORDER.get(b.cat) ?? Number.MAX_SAFE_INTEGER);
+  if (categoryDifference !== 0) return categoryDifference;
+  return a.label.localeCompare(b.label, "de") || a.id.localeCompare(b.id);
+});
 const URL_PREFIX = DATA.onedrive.urlPrefix;
 const URL_SUFFIX = DATA.onedrive.urlSuffix;
 
@@ -35,6 +42,8 @@ const RECIPES = DATA.recipes.map((r) => ({
   th: r.theme,
   r: r.onedriveId,
   k: r.keywords ?? "",
+  d: r.documentType ?? "recipe",
+  f: r.formatStatus ?? "standardized",
 }));
 const UMLAUT = {
   ä: "ae",
@@ -98,7 +107,14 @@ function matchingKeywords(rec, queryToks) {
   );
 }
 function pdfUrl(rec) {
-  return URL_PREFIX + rec.r + URL_SUFFIX;
+  return rec.r ? URL_PREFIX + rec.r + URL_SUFFIX : null;
+}
+function recordLabel(rec) {
+  const labels = [];
+  if (rec.d === "collection") labels.push("Sammlung");
+  if (rec.d === "reference") labels.push("Referenz");
+  if (rec.f === "original") labels.push("Original");
+  return labels.join(" · ");
 }
 function isStockToken(t) {
   return t.endsWith("bouillon") || t.endsWith("fond") || t.endsWith("bruehe");
@@ -178,7 +194,7 @@ function App() {
   return (
     <Page
       title="Zutatensuche Ungekocht"
-      summary="Nach einer oder mehreren Zutaten suchen und mit einem Tipp das Rezept-PDF in OneDrive öffnen. Mehrere Wörter und ausgewählte Zutaten heissen: alle müssen vorkommen. Ein Tipp öffnet das private PDF; bei OneDrive angemeldet bleiben."
+      summary="Rezepte, Sammlungen und Referenz-PDFs durchsuchen. Mehrere Wörter und ausgewählte Zutaten müssen alle vorkommen. Verknüpfte PDFs öffnen in OneDrive; fehlende PDF-Links sind markiert."
       width="wide"
     >
       <div
@@ -316,18 +332,20 @@ function App() {
         >
           {results.length > 0 ? (
             <Section heading="Ergebnisse">
-              <Text>{`${results.length} ${results.length === 1 ? "Rezept" : "Rezepte"}`}</Text>
+              <Text>{`${results.length} Treffer`}</Text>
               <div>
                 {results.map((rec) => {
                   const url = pdfUrl(rec);
                   const hits = matchingKeywords(rec, highlightToks);
                   const mark = themeMark(theme, rec.th);
+                  const Result = url ? "a" : "div";
+                  const label = recordLabel(rec);
                   return (
-                    <a
+                    <Result
                       key={rec.c}
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={url || undefined}
+                      target={url ? "_blank" : undefined}
+                      rel={url ? "noopener noreferrer" : undefined}
                       style={{
                         display: "block",
                         textDecoration: "none",
@@ -371,6 +389,18 @@ function App() {
                         >
                           {rec.t}
                         </span>
+                        {label ? (
+                          <span
+                            style={{
+                              fontFamily: theme.font.family,
+                              fontSize: theme.font.caption.fontSize,
+                              color: theme.text.tertiary,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {label}
+                          </span>
+                        ) : null}
                         <span
                           title={THEMES[rec.th]}
                           style={{
@@ -398,7 +428,19 @@ function App() {
                           {hits.slice(0, 6).join(" · ")}
                         </div>
                       ) : null}
-                    </a>
+                      {!url ? (
+                        <div
+                          style={{
+                            fontFamily: theme.font.family,
+                            fontSize: theme.font.caption.fontSize,
+                            color: theme.text.tertiary,
+                            marginTop: 2,
+                          }}
+                        >
+                          PDF-Link noch nicht hinterlegt
+                        </div>
+                      ) : null}
+                    </Result>
                   );
                 })}
               </div>
