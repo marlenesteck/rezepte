@@ -19,6 +19,105 @@ const CHIPS = [...DATA.ingredientChips].sort((a, b) => {
 });
 const URL_PREFIX = DATA.onedrive.urlPrefix;
 const URL_SUFFIX = DATA.onedrive.urlSuffix;
+const RATING_SESSION_KEY = "rezepte.supabase.session.v1";
+function supabaseConfig() {
+  const config = window.__RECIPE_SUPABASE_CONFIG ?? {};
+  const url = typeof config.url === "string" ? config.url.trim().replace(/\/+$/, "") : "";
+  const anonKey = typeof config.anonKey === "string" ? config.anonKey.trim() : "";
+  if (!url || !anonKey) {
+    throw new Error("Supabase ist noch nicht konfiguriert. Bitte Projekt-URL und \xF6ffentlichen Client-Key in index.html eintragen.");
+  }
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    throw new Error("Die Supabase-Projekt-URL ist ung\xFCltig.");
+  }
+  const localhost = ["localhost", "127.0.0.1", "[::1]"].includes(parsedUrl.hostname);
+  if (parsedUrl.protocol !== "https:" && !(parsedUrl.protocol === "http:" && localhost)) {
+    throw new Error("Die Supabase-Projekt-URL muss HTTPS verwenden.");
+  }
+  return { url, anonKey };
+}
+async function supabaseRequest(config, endpoint, { method = "GET", body, accessToken, headers = {} } = {}) {
+  const response = await fetch(`${config.url}${endpoint}`, {
+    method,
+    headers: {
+      apikey: config.anonKey,
+      ...accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      ...body === void 0 ? {} : { "Content-Type": "application/json" },
+      ...headers
+    },
+    body: body === void 0 ? void 0 : JSON.stringify(body)
+  });
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { message: text };
+    }
+  }
+  if (!response.ok) {
+    throw new Error(data?.msg ?? data?.message ?? data?.error_description ?? `Supabase-Anfrage fehlgeschlagen (HTTP ${response.status}).`);
+  }
+  return data;
+}
+function sessionFromResponse(data) {
+  if (!data?.access_token || !data?.refresh_token || !data?.user?.id) {
+    throw new Error("Supabase hat keine vollst\xE4ndige Sitzung zur\xFCckgegeben.");
+  }
+  return {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_at: data.expires_at ?? Math.floor(Date.now() / 1e3) + (data.expires_in ?? 3600),
+    user: data.user
+  };
+}
+function readStoredSession() {
+  const value = window.localStorage.getItem(RATING_SESSION_KEY);
+  if (!value) return null;
+  const session = JSON.parse(value);
+  if (!session?.access_token || !session?.refresh_token || !session?.user?.id || !Number.isFinite(session?.expires_at)) {
+    throw new Error("Die gespeicherte Anmeldung ist ung\xFCltig. Bitte abmelden und erneut anmelden.");
+  }
+  return session;
+}
+function persistSession(session) {
+  window.localStorage.setItem(RATING_SESSION_KEY, JSON.stringify(session));
+}
+async function refreshStoredSession(config, session) {
+  const response = await supabaseRequest(config, "/auth/v1/token?grant_type=refresh_token", {
+    method: "POST",
+    body: { refresh_token: session.refresh_token }
+  });
+  const refreshed = sessionFromResponse(response);
+  persistSession(refreshed);
+  return refreshed;
+}
+async function loadRatings(config, session) {
+  const endpoint = `/rest/v1/recipe_ratings?select=recipe_code,rating&user_id=eq.${encodeURIComponent(session.user.id)}`;
+  const rows = await supabaseRequest(config, endpoint, { accessToken: session.access_token });
+  if (!Array.isArray(rows)) throw new Error("Supabase hat eine ung\xFCltige Rating-Liste zur\xFCckgegeben.");
+  return Object.fromEntries(rows.map((row) => [row.recipe_code, row.rating]));
+}
+async function storeRating(config, session, recipeCode, rating) {
+  const filter = `user_id=eq.${encodeURIComponent(session.user.id)}&recipe_code=eq.${encodeURIComponent(recipeCode)}`;
+  if (rating === null) {
+    await supabaseRequest(config, `/rest/v1/recipe_ratings?${filter}`, {
+      method: "DELETE",
+      accessToken: session.access_token
+    });
+    return;
+  }
+  await supabaseRequest(config, "/rest/v1/recipe_ratings?on_conflict=user_id,recipe_code", {
+    method: "POST",
+    body: { user_id: session.user.id, recipe_code: recipeCode, rating },
+    accessToken: session.access_token,
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" }
+  });
+}
 const RECIPES = DATA.recipes.map((r) => ({
   c: r.code,
   t: r.title,
@@ -131,6 +230,7 @@ function catColor(theme, cat) {
   if (cat === "gemuese") return c[2] ?? chart[2] ?? c[0];
   if (cat === "kraeuter") return c[0] ?? chart[0];
   if (cat === "milch") return theme.fill.accent;
+  if (cat === "fruechte") return theme.dataviz.sequential[2] ?? c[0] ?? theme.text.accentDeep;
   if (cat === "ernaehrung") return theme.text.accentDeep;
   return chart[3] ?? theme.text.accentDeep;
 }
@@ -139,6 +239,67 @@ function App() {
   const [query, setQuery] = useState("");
   const [topic, setTopic] = useState("all");
   const [picked, setPicked] = useState([]);
+  const [ratings, setRatings] = useState({});
+  const [hideDislikes, setHideDislikes] = useState(false);
+  const [session, setSession] = useState(null);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authMode, setAuthMode] = useState("sign-in");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [savingRatings, setSavingRatings] = useState({});
+  const backendConfigured = Boolean(
+    window.__RECIPE_SUPABASE_CONFIG?.url && window.__RECIPE_SUPABASE_CONFIG?.anonKey
+  );
+  useEffect(() => {
+    let cancelled = false;
+    async function restoreSession() {
+      setAuthLoading(true);
+      try {
+        const saved = readStoredSession();
+        if (!saved) return;
+        const config = supabaseConfig();
+        const active = saved.expires_at <= Math.floor(Date.now() / 1e3) + 60 ? await refreshStoredSession(config, saved) : saved;
+        if (cancelled) return;
+        setSession(active);
+        const savedRatings = await loadRatings(config, active);
+        if (cancelled) return;
+        setRatings(savedRatings);
+      } catch (error) {
+        if (!cancelled) setAuthError(error.message);
+      } finally {
+        if (!cancelled) setAuthLoading(false);
+      }
+    }
+    restoreSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  useEffect(() => {
+    if (!session) return void 0;
+    let cancelled = false;
+    const syncRatings2 = async () => {
+      try {
+        const config = supabaseConfig();
+        const active = session.expires_at <= Math.floor(Date.now() / 1e3) + 60 ? await refreshStoredSession(config, session) : session;
+        if (cancelled) return;
+        setSession(active);
+        const latestRatings = await loadRatings(config, active);
+        if (cancelled) return;
+        setRatings(latestRatings);
+        setAuthError("");
+      } catch (error) {
+        if (!cancelled) setAuthError(error.message);
+      }
+    };
+    window.addEventListener("focus", syncRatings2);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", syncRatings2);
+    };
+  }, [session]);
   const queryToks = useMemo(() => norm(query).split(" ").filter(Boolean), [query]);
   const activeChips = useMemo(() => CHIPS.filter((c) => picked.includes(c.id)), [picked]);
   const highlightToks = useMemo(() => {
@@ -155,6 +316,10 @@ function App() {
       return true;
     });
   }, [topic, queryToks, activeChips]);
+  const visibleResults = useMemo(
+    () => results.filter((rec) => !(hideDislikes && ratings[rec.c] === "dislike")),
+    [results, hideDislikes, ratings]
+  );
   const themeOptions = [
     {
       value: "all",
@@ -165,14 +330,106 @@ function App() {
       label: `${k.padStart(2, "0")} ${THEMES[Number(k)]}`
     }))
   ];
-  const hasFilter = queryToks.length > 0 || topic !== "all" || picked.length > 0;
+  const hasFilter = queryToks.length > 0 || topic !== "all" || picked.length > 0 || hideDislikes;
   const toggleChip = (id) => {
     setPicked((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  };
+  const submitAuth = async (event) => {
+    event.preventDefault();
+    setAuthError("");
+    setAuthMessage("");
+    setAuthLoading(true);
+    try {
+      const config = supabaseConfig();
+      const isSignUp = authMode === "sign-up";
+      const response = await supabaseRequest(
+        config,
+        isSignUp ? "/auth/v1/signup" : "/auth/v1/token?grant_type=password",
+        { method: "POST", body: { email: authEmail.trim(), password: authPassword } }
+      );
+      if (!response?.access_token) {
+        setAuthMode("sign-in");
+        setAuthMessage("Konto erstellt. Bitte best\xE4tige deine E-Mail und melde dich danach an.");
+        return;
+      }
+      const nextSession = sessionFromResponse(response);
+      persistSession(nextSession);
+      setSession(nextSession);
+      setRatings(await loadRatings(config, nextSession));
+      setAuthPassword("");
+      setAuthMessage(isSignUp ? "Konto erstellt und angemeldet." : "Angemeldet und Bewertungen synchronisiert.");
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+  const signOut = async () => {
+    setAuthError("");
+    setAuthMessage("");
+    setAuthLoading(true);
+    try {
+      const config = supabaseConfig();
+      const active = session.expires_at <= Math.floor(Date.now() / 1e3) + 60 ? await refreshStoredSession(config, session) : session;
+      setSession(active);
+      await supabaseRequest(config, "/auth/v1/logout", {
+        method: "POST",
+        accessToken: active.access_token
+      });
+      window.localStorage.removeItem(RATING_SESSION_KEY);
+      setSession(null);
+      setRatings({});
+      setAuthPassword("");
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+  const syncRatings = async () => {
+    if (!session) return;
+    setAuthError("");
+    setAuthLoading(true);
+    try {
+      const config = supabaseConfig();
+      const active = session.expires_at <= Math.floor(Date.now() / 1e3) + 60 ? await refreshStoredSession(config, session) : session;
+      setSession(active);
+      setRatings(await loadRatings(config, active));
+      setAuthMessage("Bewertungen synchronisiert.");
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+  const toggleRating = async (recipeCode, rating) => {
+    if (!session) return;
+    setAuthError("");
+    setAuthMessage("");
+    setSavingRatings((previous) => ({ ...previous, [recipeCode]: true }));
+    try {
+      const config = supabaseConfig();
+      const active = session.expires_at <= Math.floor(Date.now() / 1e3) + 60 ? await refreshStoredSession(config, session) : session;
+      const nextRating = ratings[recipeCode] === rating ? null : rating;
+      setSession(active);
+      await storeRating(config, active, recipeCode, nextRating);
+      setRatings((previous) => {
+        const next = { ...previous };
+        if (nextRating === null) delete next[recipeCode];
+        else next[recipeCode] = nextRating;
+        return next;
+      });
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setSavingRatings((previous) => ({ ...previous, [recipeCode]: false }));
+    }
   };
   const resetFilters = () => {
     setQuery("");
     setTopic("all");
     setPicked([]);
+    setHideDislikes(false);
   };
   return /* @__PURE__ */ React.createElement(
     Page,
@@ -331,124 +588,176 @@ function App() {
             minWidth: 280
           }
         },
-        results.length > 0 ? /* @__PURE__ */ React.createElement(Section, { heading: "Ergebnisse" }, /* @__PURE__ */ React.createElement(Text, null, `${results.length} Treffer`), /* @__PURE__ */ React.createElement("div", null, results.map((rec) => {
-          const url = pdfUrl(rec);
-          const hits = matchingKeywords(rec, highlightToks);
-          const mark = themeMark(theme, rec.th);
-          const Result = url ? "a" : "div";
-          const label = recordLabel(rec);
-          return /* @__PURE__ */ React.createElement(
-            Result,
+        /* @__PURE__ */ React.createElement(
+          "div",
+          {
+            style: {
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 8,
+              marginBottom: 12,
+              paddingBottom: 10,
+              borderBottom: `1px solid ${theme.border.subtle}`
+            }
+          },
+          !backendConfigured ? /* @__PURE__ */ React.createElement("span", { style: { color: theme.text.secondary, fontSize: theme.font.caption.fontSize } }, "Ger\xE4tesynchronisierung noch nicht eingerichtet. Supabase-Projekt-URL und \xF6ffentlichen Client-Key in index.html eintragen.") : session ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { color: theme.text.secondary, fontSize: theme.font.caption.fontSize, flex: "1 1 140px" } }, "Angemeldet: ", session.user.email), /* @__PURE__ */ React.createElement(Button, { label: authLoading ? "Synchronisiere \u2026" : "Synchronisieren", onClick: syncRatings }), /* @__PURE__ */ React.createElement(Button, { label: "Abmelden", onClick: signOut })) : /* @__PURE__ */ React.createElement(
+            "form",
             {
-              key: rec.c,
-              href: url || void 0,
-              target: url ? "_blank" : void 0,
-              rel: url ? "noopener noreferrer" : void 0,
-              style: {
-                display: "block",
-                textDecoration: "none",
-                color: "inherit",
-                borderBottom: `1px solid ${theme.border.subtle}`,
-                paddingTop: 8,
-                paddingBottom: 8
-              }
+              onSubmit: submitAuth,
+              style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, width: "100%" }
             },
+            /* @__PURE__ */ React.createElement("strong", { style: { fontSize: theme.font.caption.fontSize, marginRight: 4 } }, "Ratings synchronisieren"),
             /* @__PURE__ */ React.createElement(
-              "div",
+              "input",
               {
+                type: "email",
+                autoComplete: "email",
+                "aria-label": "E-Mail",
+                placeholder: "E-Mail",
+                value: authEmail,
+                onChange: (event) => setAuthEmail(event.target.value),
+                required: true,
                 style: {
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "baseline",
-                  gap: 8
+                  flex: "1 1 130px",
+                  minWidth: 0,
+                  padding: "6px 8px",
+                  border: `1px solid ${theme.border.subtle}`,
+                  borderRadius: theme.radius.sm,
+                  background: theme.bg.base,
+                  color: theme.text.primary
                 }
-              },
-              /* @__PURE__ */ React.createElement(
-                "span",
-                {
-                  style: {
-                    fontFamily: theme.font.family,
-                    fontSize: theme.font.label.fontSize,
-                    lineHeight: theme.font.label.lineHeight,
-                    letterSpacing: theme.font.label.letterSpacing,
-                    fontVariationSettings: theme.font.label.fontVariationSettings,
-                    color: theme.text.secondary,
-                    flexShrink: 0
-                  }
-                },
-                rec.c
-              ),
-              /* @__PURE__ */ React.createElement(
-                "span",
-                {
-                  style: {
-                    fontFamily: theme.font.family,
-                    fontSize: theme.font.body2.fontSize,
-                    lineHeight: theme.font.body2.lineHeight,
-                    letterSpacing: theme.font.body2.letterSpacing,
-                    fontVariationSettings: theme.font.body2.fontVariationSettings,
-                    color: theme.text.primary,
-                    flex: "1 1 160px"
-                  }
-                },
-                rec.t
-              ),
-              label ? /* @__PURE__ */ React.createElement(
-                "span",
-                {
-                  style: {
-                    fontFamily: theme.font.family,
-                    fontSize: theme.font.caption.fontSize,
-                    color: theme.text.tertiary,
-                    flexShrink: 0
-                  }
-                },
-                label
-              ) : null,
-              /* @__PURE__ */ React.createElement(
-                "span",
-                {
-                  title: THEMES[rec.th],
-                  style: {
-                    width: 8,
-                    height: 8,
-                    borderRadius: theme.radius.full,
-                    background: mark,
-                    flexShrink: 0,
-                    alignSelf: "center"
-                  }
-                }
-              )
+              }
             ),
-            hits.length > 0 ? /* @__PURE__ */ React.createElement(
-              "div",
+            /* @__PURE__ */ React.createElement(
+              "input",
               {
+                type: "password",
+                autoComplete: authMode === "sign-up" ? "new-password" : "current-password",
+                "aria-label": "Passwort",
+                placeholder: "Passwort",
+                value: authPassword,
+                onChange: (event) => setAuthPassword(event.target.value),
+                required: true,
                 style: {
-                  fontFamily: theme.font.family,
-                  fontSize: theme.font.caption.fontSize,
-                  lineHeight: theme.font.caption.lineHeight,
-                  letterSpacing: theme.font.caption.letterSpacing,
-                  fontVariationSettings: theme.font.caption.fontVariationSettings,
-                  color: theme.text.tertiary,
-                  marginTop: 2
+                  flex: "1 1 120px",
+                  minWidth: 0,
+                  padding: "6px 8px",
+                  border: `1px solid ${theme.border.subtle}`,
+                  borderRadius: theme.radius.sm,
+                  background: theme.bg.base,
+                  color: theme.text.primary
                 }
-              },
-              hits.slice(0, 6).join(" \xB7 ")
-            ) : null,
-            !url ? /* @__PURE__ */ React.createElement(
-              "div",
+              }
+            ),
+            /* @__PURE__ */ React.createElement("button", { type: "submit", disabled: authLoading, style: { padding: "6px 10px" } }, authLoading ? "Bitte warten \u2026" : authMode === "sign-up" ? "Konto erstellen" : "Anmelden"),
+            /* @__PURE__ */ React.createElement(
+              "button",
               {
-                style: {
-                  fontFamily: theme.font.family,
-                  fontSize: theme.font.caption.fontSize,
-                  color: theme.text.tertiary,
-                  marginTop: 2
-                }
+                type: "button",
+                disabled: authLoading,
+                onClick: () => setAuthMode(authMode === "sign-up" ? "sign-in" : "sign-up"),
+                style: { padding: "6px 10px" }
               },
-              "PDF-Link noch nicht hinterlegt"
-            ) : null
-          );
-        }))) : null
+              authMode === "sign-up" ? "Zum Login" : "Registrieren"
+            )
+          ),
+          authMessage ? /* @__PURE__ */ React.createElement("span", { role: "status", style: { flexBasis: "100%", color: theme.text.secondary, fontSize: theme.font.caption.fontSize } }, authMessage) : null,
+          authError ? /* @__PURE__ */ React.createElement("span", { role: "alert", style: { flexBasis: "100%", color: theme.dataviz.negative, fontSize: theme.font.caption.fontSize } }, authError) : null
+        ),
+        results.length > 0 ? /* @__PURE__ */ React.createElement(Section, { heading: "Ergebnisse" }, /* @__PURE__ */ React.createElement(
+          "div",
+          {
+            style: {
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              marginBottom: 8
+            }
+          },
+          /* @__PURE__ */ React.createElement(Text, null, `${visibleResults.length} Treffer`),
+          /* @__PURE__ */ React.createElement("label", { style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: theme.font.caption.fontSize } }, /* @__PURE__ */ React.createElement(
+            "input",
+            {
+              type: "checkbox",
+              checked: hideDislikes,
+              onChange: (event) => setHideDislikes(event.target.checked)
+            }
+          ), "Dislikes ausblenden")
+        ), /* @__PURE__ */ React.createElement("div", { style: { overflowX: "auto" } }, /* @__PURE__ */ React.createElement(
+          "table",
+          {
+            style: {
+              width: "100%",
+              borderCollapse: "collapse",
+              fontFamily: theme.font.family,
+              fontSize: theme.font.body2.fontSize,
+              lineHeight: theme.font.body2.lineHeight
+            }
+          },
+          /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", { style: { borderBottom: `1px solid ${theme.border.subtle}`, textAlign: "left" } }, /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 8px 7px 0", fontWeight: theme.weight.semibold } }, "Rezept"), /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 8px", fontWeight: theme.weight.semibold } }, "Thema"), /* @__PURE__ */ React.createElement("th", { scope: "col", style: { padding: "7px 0 7px 8px", fontWeight: theme.weight.semibold, textAlign: "right" } }, "Bewertung"))),
+          /* @__PURE__ */ React.createElement("tbody", null, visibleResults.length === 0 ? /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { colSpan: 3, style: { padding: "12px 0", color: theme.text.secondary } }, "Keine Treffer mit dem aktuellen Filter.")) : null, visibleResults.map((rec) => {
+            const url = pdfUrl(rec);
+            const hits = matchingKeywords(rec, highlightToks);
+            const mark = themeMark(theme, rec.th);
+            const label = recordLabel(rec);
+            return /* @__PURE__ */ React.createElement("tr", { key: rec.c, style: { borderBottom: `1px solid ${theme.border.subtle}` } }, /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 8px 8px 0", verticalAlign: "top" } }, url ? /* @__PURE__ */ React.createElement(
+              "a",
+              {
+                href: url,
+                target: "_blank",
+                rel: "noopener noreferrer",
+                style: { color: theme.text.primary, textDecoration: "none" }
+              },
+              rec.t
+            ) : /* @__PURE__ */ React.createElement("span", null, rec.t), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, rec.c, label ? ` \xB7 ${label}` : ""), hits.length > 0 ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, hits.slice(0, 6).join(" \xB7 ")) : null, !url ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, color: theme.text.tertiary, fontSize: theme.font.caption.fontSize } }, "PDF-Link noch nicht hinterlegt") : null), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px", verticalAlign: "top", whiteSpace: "nowrap" } }, /* @__PURE__ */ React.createElement(
+              "span",
+              {
+                "aria-label": THEMES[rec.th],
+                title: THEMES[rec.th],
+                style: {
+                  display: "inline-block",
+                  width: 8,
+                  height: 8,
+                  borderRadius: theme.radius.full,
+                  background: mark,
+                  marginRight: 6
+                }
+              }
+            ), THEMES[rec.th]), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 0 8px 8px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" } }, ["like", "dislike"].map((rating) => {
+              const selected = ratings[rec.c] === rating;
+              const color = rating === "like" ? theme.dataviz.categorical[0] : theme.dataviz.negative;
+              const label2 = rating === "like" ? "Als ausprobiert und gemocht markieren" : "Als ausprobiert und nicht gemocht markieren";
+              return /* @__PURE__ */ React.createElement(
+                "button",
+                {
+                  key: rating,
+                  type: "button",
+                  "aria-label": label2,
+                  "aria-pressed": selected,
+                  title: `${label2}${selected ? " \u2014 erneut klicken zum Entfernen" : ""}`,
+                  disabled: !session || authLoading || savingRatings[rec.c],
+                  onClick: () => toggleRating(rec.c, rating),
+                  style: {
+                    minWidth: 32,
+                    minHeight: 32,
+                    marginLeft: 4,
+                    padding: "4px 6px",
+                    border: `1px solid ${selected ? color : theme.border.subtle}`,
+                    borderRadius: theme.radius.sm,
+                    background: selected ? color : "transparent",
+                    color: selected ? theme.text.onPrimary : theme.text.secondary,
+                    cursor: session ? "pointer" : "not-allowed",
+                    opacity: session ? 1 : 0.55
+                  }
+                },
+                rating === "like" ? "\u{1F44D}" : "\u{1F44E}"
+              );
+            })));
+          }))
+        ))) : null
       )
     ),
     /* @__PURE__ */ React.createElement(BackToTop, { label: "Nach oben" })

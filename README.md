@@ -23,6 +23,38 @@ GitHub-Pages-Repository veröffentlicht werden. Der frühere lokale Importprozes
 ignorierten Archivordner innerhalb dieses Repositorys. Ein lokaler Webserver ist für den
 Betrieb nicht erforderlich.
 
+## Bewertungen und geräteübergreifende Synchronisierung
+
+Die Bewertungen werden nicht in `data/recipes.json` gespeichert. Für den Sync zwischen PC,
+Handy und iPad benötigt die statische GitHub-Pages-Seite ein eigenes Supabase-Projekt und
+einen Login. Ohne diese einmalige Einrichtung bleiben die Suchfunktionen verfügbar, die
+Rating-Buttons sind aber nicht nutzbar.
+
+1. Ein Supabase-Konto und ein Projekt erstellen. In **Authentication → URL Configuration**
+   als Site URL `https://marlenesteck.github.io/rezepte/` eintragen und dieselbe URL als
+   Redirect URL erlauben.
+2. Im Supabase SQL Editor den Inhalt von [`supabase/setup.sql`](supabase/setup.sql) ausführen.
+   Die Tabelle speichert pro angemeldetem Konto und Rezept genau ein `like` oder `dislike`.
+   Row Level Security (RLS) beschränkt Lesen und Ändern auf das eigene Konto.
+3. Unter **Project Settings → API Keys** die Projekt-URL und den öffentlichen Client-Key
+   (`anon`/Publishable Key) kopieren und in `index.html` bei
+   `window.__RECIPE_SUPABASE_CONFIG` eintragen. **Niemals** einen `service_role`-Key in die
+   Website eintragen oder veröffentlichen.
+4. Die geänderte Seite auf GitHub Pages veröffentlichen. Auf allen Geräten mit demselben
+   E-Mail-/Passwort-Konto anmelden. Beim Öffnen und erneuten Fokussieren werden die Ratings
+   vom Backend geladen; Änderungen werden direkt gespeichert.
+
+E-Mail-Bestätigung kann in Supabase Auth aktiviert sein. In diesem Fall nach der Registrierung
+die Bestätigungs-E-Mail öffnen und sich danach anmelden. Nutzerkonten und Ratings sind pro
+Login getrennt. Das Passwort kann nicht von dieser Website zurückgesetzt werden; dafür die
+Passwort-Wiederherstellung in Supabase Auth verwenden.
+
+Supabase listet einen Free-Tier mit 0 $/Monat und begrenzten Kontingenten; inaktive Free-Projekte
+können nach einer Woche pausiert werden. Bedingungen und Limits können sich ändern; aktuelle
+Angaben stehen auf der [Supabase-Preisseite](https://supabase.com/pricing). Das Konto/Projekt
+und die Eintragung der Konfiguration muss die Betreiberin selbst vornehmen; die Website kann
+das nicht sicher oder in ihrem Namen erledigen.
+
 ## Struktur
 
 ```
@@ -30,6 +62,7 @@ index.html          Einstiegsseite: lädt styles.css, die Runtime und app.js
 app.js              App-Logik (React, als React.createElement(...) übersetzt) – wird ausgeführt
 src/App.jsx         Dieselbe App-Logik als lesbares JSX (wird nicht direkt geladen)
 data/recipes.json   517 Suchdatensätze, Themen und Zutaten-Chips – hier Einträge bearbeiten
+supabase/setup.sql  Tabelle und RLS-Regeln für private Rezeptbewertungen
 styles.css          Basis-Styles des Canvas-Rahmens und Styles des Grok-UI-Kits
 fonts/              Schriftarten XVF und XVF Mono (aus der gespeicherten Seite extrahiert)
 vendor/
