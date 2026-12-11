@@ -1,0 +1,123 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { processIncomingBatch } from "./batch.mjs";
+
+function git(directory, ...args) {
+  return execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
+}
+
+async function createRepository(directory) {
+  const repository = join(directory, "repository");
+  const remote = join(directory, "remote.git");
+  await mkdir(join(repository, "data"), { recursive: true });
+  execFileSync("git", ["init", "--initial-branch=main", repository], { stdio: "ignore" });
+  execFileSync("git", ["init", "--bare", remote], { stdio: "ignore" });
+  git(repository, "config", "user.name", "Recipe Test");
+  git(repository, "config", "user.email", "recipe-test@example.invalid");
+  await writeFile(join(repository, "data", "recipes.json"), '{"themes":{},"recipes":[]}\n', "utf8");
+  git(repository, "add", "data/recipes.json");
+  git(repository, "commit", "-m", "Initial index");
+  git(repository, "remote", "add", "origin", remote);
+  git(repository, "push", "-u", "origin", "main");
+  return { repository, remote, indexPath: join(repository, "data", "recipes.json") };
+}
+
+test("batch treats multiple photos as one private recipe and retains inputs until main push succeeds", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "recipe-batch-test-"));
+  const { repository, remote, indexPath } = await createRepository(directory);
+  const intakeRoot = join(directory, "intake");
+  const inbox = join(intakeRoot, "incoming");
+  const output = join(intakeRoot, "output");
+  await mkdir(inbox, { recursive: true });
+  const later = join(inbox, "page-2.jpg");
+  const earlier = join(inbox, "page-1.jpg");
+  await writeFile(later, "later photo");
+  await writeFile(earlier, "earlier photo");
+  await utimes(earlier, new Date("2025-01-01T00:00:00Z"), new Date("2025-01-01T00:00:00Z"));
+  await utimes(later, new Date("2025-01-02T00:00:00Z"), new Date("2025-01-02T00:00:00Z"));
+  const state = { ocrCalls: 0, pdfSourceCount: 0, pushCalls: 0 };
+  const oneDrive = {
+    configured: true,
+    linkScope: "private",
+    async getItemByPath() { return null; },
+    async uploadPdf() { return { id: "private-item", webUrl: "https://onedrive.example/private-item" }; },
+    async pdfUrl(item) { return item.webUrl; },
+  };
+  const dependencies = {
+    async ocr(path) {
+      state.ocrCalls += 1;
+      const photo = await readFile(path, "utf8");
+      return photo === "earlier photo"
+        ? "Brioche mit Rührei\nDas brauchts für 2 Personen\n2 Eier\nUnd so wirds gemacht\nEier braten."
+        : "Zutaten:\n2 Scheiben Brioche\nZubereitung:\nBrioche rösten.";
+    },
+    async generatePdf(recipe, heroPath, destination, sourcePaths) {
+      assert.equal(recipe.theme, 1);
+      assert.match(await readFile(heroPath, "utf8"), /earlier photo/);
+      state.pdfSourceCount = sourcePaths.length;
+      await writeFile(destination, "%PDF-test");
+    },
+    async pushMain(root, commit) {
+      state.pushCalls += 1;
+      if (state.pushCalls === 1) throw new Error("Temporary network failure");
+      return import("./publisher.mjs").then(({ pushMain }) => pushMain(root, commit));
+    },
+  };
+  try {
+    await assert.rejects(() => processIncomingBatch({
+      repoRoot: repository,
+      intakeRoot,
+      inbox,
+      indexPath,
+      pdfOutput: output,
+      oneDrive,
+      publishEnabled: true,
+      dependencies,
+    }), /Temporary network failure/);
+    assert.deepEqual((await readdir(inbox)).sort(), ["page-1.jpg", "page-2.jpg"]);
+    assert.equal(state.ocrCalls, 2);
+    assert.equal(state.pdfSourceCount, 1);
+
+    const result = await processIncomingBatch({
+      repoRoot: repository,
+      intakeRoot,
+      inbox,
+      indexPath,
+      pdfOutput: output,
+      oneDrive,
+      publishEnabled: true,
+      dependencies,
+    });
+    assert.equal(result.code, "01-001");
+    assert.equal(result.deleted, 2);
+    assert.deepEqual(await readdir(inbox), []);
+    assert.equal(state.ocrCalls, 2);
+    const updatedIndex = JSON.parse(await readFile(indexPath, "utf8"));
+    assert.equal(updatedIndex.recipes.length, 1);
+    assert.equal(updatedIndex.recipes[0].pdfUrl, "https://onedrive.example/private-item");
+    assert.match(git(directory, "--git-dir", remote, "show", "main:data/recipes.json"), /01-001/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("batch reports an empty incoming folder without requiring OneDrive setup", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "recipe-empty-batch-test-"));
+  const { repository, indexPath } = await createRepository(directory);
+  const intakeRoot = join(directory, "intake");
+  try {
+    await assert.rejects(() => processIncomingBatch({
+      repoRoot: repository,
+      intakeRoot,
+      indexPath,
+      oneDrive: { configured: false, linkScope: "" },
+      publishEnabled: true,
+    }), /No supported photo found in incoming folder/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

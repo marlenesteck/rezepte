@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
+
 const authRoot = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 const graphRoot = "https://graph.microsoft.com/v1.0";
 
@@ -25,7 +28,7 @@ export class OneDriveClient {
   get configured() {
     return Boolean(
       this.clientId &&
-      ["anonymous", "organization"].includes(this.linkScope) &&
+      ["anonymous", "organization", "private"].includes(this.linkScope) &&
       encodeDrivePath(this.folder) !== undefined
     );
   }
@@ -127,18 +130,9 @@ export class OneDriveClient {
   }
 
   async uploadPdf(pdfPath, fileName) {
-    const relativePath = [this.folder, fileName].filter(Boolean).join("/");
-    const encoded = encodeDrivePath(relativePath);
-    if (!encoded) throw new Error("OneDrive upload path is empty.");
-    const itemPath = `/me/drive/root:/${encoded}`;
-    const existing = await this.fetch(`${graphRoot}${itemPath}`, {
-      headers: { Authorization: `Bearer ${await this.token()}` },
-    });
-    if (existing.ok) throw new Error(`OneDrive already contains '${fileName}'; refusing to overwrite it.`);
-    if (existing.status !== 404) {
-      const error = await existing.json().catch(() => ({}));
-      throw new Error(`Could not check the OneDrive destination: ${error.error?.message || existing.statusText}`);
-    }
+    const encoded = this.encodedFilePath(fileName);
+    const existing = await this.getItemByPath(fileName);
+    if (existing) throw new Error(`OneDrive already contains '${fileName}'; refusing to overwrite it.`);
     const { readFile } = await import("node:fs/promises");
     const contents = await readFile(pdfPath);
     return this.graphRequest(`/me/drive/root:/${encoded}:/content`, {
@@ -147,7 +141,46 @@ export class OneDriveClient {
     });
   }
 
+  encodedFilePath(fileName) {
+    const relativePath = [this.folder, fileName].filter(Boolean).join("/");
+    const encoded = encodeDrivePath(relativePath);
+    if (!encoded) throw new Error("OneDrive upload path is empty.");
+    return encoded;
+  }
+
+  async getItemByPath(fileName) {
+    const encoded = this.encodedFilePath(fileName);
+    const response = await this.fetch(`${graphRoot}/me/drive/root:/${encoded}`, {
+      headers: { Authorization: `Bearer ${await this.token()}` },
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(`Could not check the OneDrive destination: ${error.error?.message || response.statusText}`);
+    }
+    return response.json();
+  }
+
+  async matchesLocalFile(filePath, item) {
+    const localStat = await stat(filePath);
+    if (Number(item.size) !== localStat.size || !item.id) return false;
+    const response = await this.fetch(`${graphRoot}/me/drive/items/${encodeURIComponent(item.id)}/content`, {
+      headers: { Authorization: `Bearer ${await this.token()}` },
+    });
+    if (!response.ok) {
+      throw new Error(`Could not verify the existing OneDrive PDF (${response.status}): ${response.statusText}`);
+    }
+    const remoteContents = Buffer.from(await response.arrayBuffer());
+    const localContents = await readFile(filePath);
+    const digest = (contents) => createHash("sha256").update(contents).digest("hex");
+    return digest(remoteContents) === digest(localContents);
+  }
+
   async createShareLink(itemId) {
+    if (this.linkScope === "private") {
+      const item = await this.graphRequest(`/me/drive/items/${encodeURIComponent(itemId)}?$select=webUrl`);
+      return this.requirePrivateWebUrl(item.webUrl);
+    }
     const scope = this.linkScope;
     const result = await this.graphRequest(`/me/drive/items/${encodeURIComponent(itemId)}/createLink`, {
       method: "POST",
@@ -159,5 +192,24 @@ export class OneDriveClient {
       throw new Error("Microsoft Graph did not return an HTTPS sharing URL.");
     }
     return url;
+  }
+
+  async pdfUrl(item) {
+    if (this.linkScope !== "private") return this.createShareLink(item.id);
+    if (item.webUrl) return this.requirePrivateWebUrl(item.webUrl);
+    return this.createShareLink(item.id);
+  }
+
+  requirePrivateWebUrl(value) {
+    let url;
+    try {
+      url = new URL(String(value || ""));
+    } catch {
+      throw new Error("Microsoft Graph did not return a valid private OneDrive URL.");
+    }
+    if (url.protocol !== "https:") {
+      throw new Error("The private OneDrive URL must use HTTPS.");
+    }
+    return url.href;
   }
 }

@@ -1,19 +1,20 @@
 import { basename, extname } from "node:path";
 
-export const THEMES = [
-  "Apéro & Snacks",
-  "Salate",
-  "Suppen",
-  "Vorspeisen & Carpaccio",
-  "Fleisch & Geflügel",
-  "Fisch",
-  "Pasta, Reis & Getreide",
-  "Vegetarisch",
-  "Beilagen & Toppings",
-  "Desserts",
-  "Kuchen & Gebäck",
-  "Drinks",
-];
+export const THEMES = {
+  0: "TBD – call your son",
+  1: "Apéro & Snacks",
+  2: "Salate",
+  3: "Suppen",
+  4: "Vorspeisen & Carpaccio",
+  5: "Fleisch & Geflügel",
+  6: "Fisch",
+  7: "Pasta, Reis & Getreide",
+  8: "Vegetarisch",
+  9: "Beilagen & Toppings",
+  10: "Desserts",
+  11: "Kuchen & Gebäck",
+  12: "Drinks",
+};
 
 export const IMAGE_TYPES = new Map([
   [".jpg", "image/jpeg"],
@@ -34,6 +35,49 @@ export function normalizeKeywords(values) {
     .replace(/[\u0300-\u036f]/g, "")
     .match(/[\p{L}\p{N}]+/gu) ?? [];
   return [...new Set(words.filter((word) => !/^\d+$/.test(word)))].join(" ");
+}
+
+export function inferTheme(text) {
+  const normalized = normalizeKeywords([String(text || "")]);
+  const rules = [
+    [1, /\b(?:apero|snack|fingerfood|brioche|toast|bruschetta|canape|haeppchen|sandwich)\w*\b/],
+    [2, /\b(?:salat|salade)\w*\b/],
+    [3, /\b(?:suppe|soup|bouillon)\w*\b/],
+    [4, /\b(?:vorspeise|carpaccio|antipasti)\w*\b/],
+    [10, /\b(?:dessert|mousse|glace|sorbet|pudding)\w*\b/],
+    [11, /\b(?:kuchen|cake|torte|gebaeck|biskuit)\w*\b/],
+    [12, /\b(?:drink|cocktail|smoothie|limonade|getraenk)\w*\b/],
+    [5, /\b(?:fleisch|poulet|huhn|chicken|rind|kalb|schwein|lamm|hackfleisch)\w*\b/],
+    [6, /\b(?:fisch|lachs|salmon|forelle|thon|thunfisch|crevette|garnele)\w*\b/],
+    [7, /\b(?:pasta|nudel|reis|risotto|couscous|getreide)\w*\b/],
+    [8, /\b(?:vegetarisch|vegan|tofu|linse|kichererbse)\w*\b/],
+    [9, /\b(?:beilage|topping|garnitur)\w*\b/],
+  ];
+  return rules.find(([, pattern]) => pattern.test(normalized))?.[0] ?? 0;
+}
+
+export function inferRecipeTitle(ocrTexts, fallback = "") {
+  const excluded = /^(?:zutaten|zutatenliste|das braucht|und so wird(?:['’]?s)?|zubereitung|zubereiten|für \d|tipp|quelle|nährwerte|nutrition|rezept(?:e)?)\b/i;
+  const candidates = [];
+  for (const [sourceIndex, text] of ocrTexts.entries()) {
+    for (const [lineIndex, line] of String(text || "").split(/\r?\n/).entries()) {
+      if (/^\s*(?:\d+[.)]|[-•*])\s*/.test(line)) continue;
+      const title = line
+        .replace(/[^\p{L}\p{N}\s-]/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const words = title.match(/\p{L}{2,}/gu) || [];
+      if (title.length < 4 || title.length > 90 || words.length < 2 || words.length > 8 || excluded.test(title)) {
+        continue;
+      }
+      if (/\b(?:kcal|minuten?|stunden?|personen|portionen|gramm|milliliter)\b/i.test(title)) continue;
+      const score = Math.min(words.length, 6) * 3 - Math.max(0, words.length - 6) * 4 -
+        Math.min(lineIndex, 30) / 10 - sourceIndex / 100;
+      candidates.push({ title, score });
+    }
+  }
+  candidates.sort((left, right) => right.score - left.score);
+  return candidates[0]?.title || String(fallback).trim();
 }
 
 export function extractRecipeCandidates(ocrText) {
@@ -132,8 +176,8 @@ export function extractRecipeCandidates(ocrText) {
 
 export function nextRecipeCode(recipes, theme) {
   const themeCode = String(theme).padStart(2, "0");
-  if (!/^(0[1-9]|1[0-2])$/.test(themeCode)) {
-    throw new Error("Recipe theme must be between 1 and 12.");
+  if (!/^(0[0-9]|1[0-2])$/.test(themeCode)) {
+    throw new Error("Recipe theme must be between 0 and 12.");
   }
   const codes = recipes.map((recipe) => recipe.code);
   const maximum = codes.reduce((current, code) => {
@@ -169,7 +213,7 @@ export function validateRecipeDraft(draft) {
     .filter(Boolean);
 
   if (!title) throw new Error("Enter a recipe title.");
-  if (!Number.isInteger(theme) || theme < 1 || theme > 12) {
+  if (!Number.isInteger(theme) || theme < 0 || theme > 12) {
     throw new Error("Choose a recipe theme.");
   }
   if (!ingredients.some((line) => !line.startsWith("## "))) {
@@ -221,7 +265,7 @@ export function validateRecipeDraft(draft) {
   };
 }
 
-export function renderRecipeHtml(recipe, heroDataUrl) {
+export function renderRecipeHtml(recipe, heroDataUrl, sourcePageDataUrls = []) {
   const escape = (value) =>
     String(value ?? "").replace(/[&<>"']/g, (character) => ({
       "&": "&amp;",
@@ -231,7 +275,7 @@ export function renderRecipeHtml(recipe, heroDataUrl) {
       "'": "&#39;",
     })[character]);
   const metadata = [
-    THEMES[recipe.theme - 1],
+    THEMES[recipe.theme],
     recipe.servings && `Portionen: ${recipe.servings}`,
     recipe.preparationTime && `Zubereitung: ${recipe.preparationTime}`,
     recipe.totalTime && `Gesamtzeit: ${recipe.totalTime}`,
@@ -260,6 +304,12 @@ export function renderRecipeHtml(recipe, heroDataUrl) {
     partial: "teilweise bestätigt",
     "not-verified": "noch nicht verifiziert",
   }[recipe.sourceStatus];
+  const sourcePages = sourcePageDataUrls.map((dataUrl, index) => `
+    <section class="source-page">
+      <img src="${dataUrl}" alt="Originalfoto ${index + 2}">
+      <p>Originalfoto ${index + 2}</p>
+    </section>
+  `).join("");
   return `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><style>
 @page { size: A4; margin: 18mm 20mm; }
@@ -270,6 +320,9 @@ h2 { color: #315a3a; font: bold 16pt/1.2 Georgia, "Times New Roman", serif; marg
 h3 { color: #315a3a; font: bold 12pt/1.2 Georgia, "Times New Roman", serif; margin: 12pt 0 4pt; break-after: avoid; }
 .hero-photo { display: block; width: 100%; max-height: 165mm; object-fit: contain; object-position: center; margin: 0 auto 5pt; break-inside: avoid; }
 .photo-credit, .source-note { color: #555; font-size: 9pt; }
+.source-page { break-before: page; page-break-before: always; text-align: center; }
+.source-page img { display: block; width: 100%; max-height: 245mm; object-fit: contain; margin: 0 auto; }
+.source-page p { color: #555; font-size: 9pt; }
 .metadata { color: #b55f26; font: bold 10pt/1.4 Arial, sans-serif; margin: 10pt 0; }
 p { margin: 5pt 0; }
 ul, ol { margin: 3pt 0 10pt; padding-left: 22pt; }
@@ -289,6 +342,7 @@ ${recipe.description ? `<p>${escape(recipe.description)}</p>` : ""}
 ${recipe.tips ? `<h2>Tipp</h2><p>${escape(recipe.tips)}</p>` : ""}
 <p class="source-note">Quelle: ${escape(recipe.source || "nicht angegeben")}${recipe.sourceUrl ? ` · ${escape(recipe.sourceUrl)}` : ""}<br>
 Quellenprüfung: ${sourceStatus}.${recipe.sourceCheckNotes ? `<br>Prüfnotiz: ${escape(recipe.sourceCheckNotes)}` : ""}</p>
+${sourcePages}
 </body></html>`;
 }
 

@@ -290,6 +290,7 @@ function App() {
   const [savingRatings, setSavingRatings] = useState({});
   const [docType, setDocType] = useState("all");
   const [sortBy, setSortBy] = useState("code");
+  const [intakeMessage, setIntakeMessage] = useState("");
   const isMobile = useIsMobile();
   const [chipsOpen, setChipsOpen] = useState(false);
   const backendConfigured = Boolean(
@@ -499,6 +500,20 @@ function App() {
     setHideDislikes(false);
     setDocType("all");
   };
+  const startRecipeIntake = () => {
+    const userAgent = navigator.userAgent || "";
+    const isIPad = /iPad|iPhone|iPod/i.test(userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+    if (isIPad) {
+      setIntakeMessage("Das funktioniert nicht auf dem iPad oder iPhone. Bitte auf Mamas Windows-Laptop \xF6ffnen.");
+      return;
+    }
+    if (!/Windows/i.test(userAgent)) {
+      setIntakeMessage("Die Fotoverarbeitung ist nur auf Mamas Windows-Laptop eingerichtet.");
+      return;
+    }
+    setIntakeMessage("Windows fragt m\xF6glicherweise, ob das Rezeptprogramm ge\xF6ffnet werden darf. Falls kein Terminal erscheint, muss der Handler einmalig installiert werden.");
+    window.location.href = "rezepte-intake://process";
+  };
   return /* @__PURE__ */ React.createElement(
     Page,
     {
@@ -519,6 +534,7 @@ function App() {
           borderBottom: `1px solid ${theme.border.subtle}`
         }
       },
+      /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 0 12px" } }, /* @__PURE__ */ React.createElement(Button, { label: "Neues Rezept aus Fotos erstellen", onClick: startRecipeIntake }), /* @__PURE__ */ React.createElement("p", { style: { margin: "6px 0", color: theme.text.secondary } }, "Alle Fotos im Eingangsordner werden gemeinsam zu einem Rezept verarbeitet."), intakeMessage ? /* @__PURE__ */ React.createElement("p", { role: "status" }, intakeMessage) : null),
       /* @__PURE__ */ React.createElement(
         Input,
         {

@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
@@ -16,6 +15,7 @@ import {
   validateRecipeDraft,
 } from "./recipe.mjs";
 import { generateRecipePdf } from "./pdf.mjs";
+import { runOcr } from "./ocr.mjs";
 import { createPullRequest, preparePullRequest } from "./publisher.mjs";
 import { OneDriveClient } from "./onedrive.mjs";
 
@@ -98,27 +98,6 @@ async function saveJob(jobDir, job) {
   await rename(temporary, join(jobDir, "job.json"));
 }
 
-function runOcr(imagePath) {
-  return new Promise((resolveOcr, reject) => {
-    const child = spawn(tesseract, [imagePath, "stdout", "-l", ocrLanguage, "--psm", "6"], {
-      windowsHide: true,
-      shell: false,
-    });
-    const stdout = [];
-    const stderr = [];
-    child.stdout.on("data", (chunk) => stdout.push(chunk));
-    child.stderr.on("data", (chunk) => stderr.push(chunk));
-    child.once("error", (error) => reject(new Error(`Could not start Tesseract: ${error.message}`)));
-    child.once("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(`Tesseract failed (${code}): ${Buffer.concat(stderr).toString("utf8").trim()}`));
-      } else {
-        resolveOcr(Buffer.concat(stdout).toString("utf8").trim());
-      }
-    });
-  });
-}
-
 async function createDraft(sourcePath, fileName) {
   const contents = await readFile(sourcePath);
   if (contents.length > maxImageBytes) throw new Error(`${fileName} exceeds the 15 MB limit.`);
@@ -138,7 +117,7 @@ async function createDraft(sourcePath, fileName) {
   let ocrText = "";
   let ocrError = "";
   try {
-    ocrText = await runOcr(sourceTarget);
+    ocrText = await runOcr(sourceTarget, { command: tesseract, language: ocrLanguage });
   } catch (error) {
     ocrError = error.message;
   }
@@ -359,10 +338,11 @@ async function handle(request, response) {
           const item = await oneDrive.uploadPdf(pdfPath, pdfFileName);
           if (!item.id) throw new Error("Microsoft Graph did not return a OneDrive file ID.");
           job.oneDriveItemId = item.id;
+          job.oneDriveWebUrl = item.webUrl || "";
           job.status = "onedrive-uploaded";
           await saveJob(jobDir, job);
         }
-        pdfUrl = await oneDrive.createShareLink(job.oneDriveItemId);
+        pdfUrl = await oneDrive.pdfUrl({ id: job.oneDriveItemId, webUrl: job.oneDriveWebUrl });
         job.pdfUrl = pdfUrl;
         await saveJob(jobDir, job);
       } catch (error) {

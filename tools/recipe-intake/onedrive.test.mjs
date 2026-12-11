@@ -59,6 +59,58 @@ test("OneDrive requires an explicit sharing scope and rejects traversal paths", 
   }).configured, /cannot contain/);
 });
 
+test("private OneDrive mode uses the authenticated item's HTTPS web URL", async () => {
+  const requests = [];
+  const client = new OneDriveClient({
+    clientId: "test-client",
+    folder: "Recipes",
+    linkScope: "private",
+    fetchImpl: async (url) => {
+      requests.push(String(url));
+      return { ok: true, status: 200, statusText: "OK", json: async () => ({}) };
+    },
+  });
+  assert.equal(client.configured, true);
+  assert.equal(await client.pdfUrl({ id: "item-123", webUrl: "https://onedrive.live.com/private-item" }), "https://onedrive.live.com/private-item");
+  await assert.rejects(() => client.pdfUrl({ id: "item-123", webUrl: "http://example.test/private" }), /must use HTTPS/);
+  assert.deepEqual(requests, []);
+});
+
+test("private OneDrive retry reuses only an exact PDF match", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "recipe-onedrive-match-test-"));
+  const pdfPath = join(directory, "recipe.pdf");
+  const localPdf = Buffer.from("%PDF-test");
+  await writeFile(pdfPath, localPdf);
+  let remotePdf = localPdf;
+  const client = new OneDriveClient({
+    clientId: "test-client",
+    folder: "Recipes",
+    linkScope: "private",
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/root:/Recipes/recipe.pdf")) {
+        return { ok: true, status: 200, statusText: "OK", json: async () => ({ id: "item-123", size: localPdf.length }) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        arrayBuffer: async () => remotePdf,
+      };
+    },
+  });
+  client.accessToken = "test-token";
+  client.expiresAt = Date.now() + 60_000;
+  try {
+    const item = await client.getItemByPath("recipe.pdf");
+    assert.equal(await client.matchesLocalFile(pdfPath, item), true);
+    remotePdf = Buffer.from("NOT-PDF!!");
+    assert.equal(remotePdf.length, localPdf.length);
+    assert.equal(await client.matchesLocalFile(pdfPath, item), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("Microsoft device sign-in keeps the access token in memory", async () => {
   const requests = [];
   const client = new OneDriveClient({

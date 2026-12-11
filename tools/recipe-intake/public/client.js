@@ -51,8 +51,8 @@ async function loadJobs() {
 function fillThemes(themes) {
   const select = elements.form.elements.theme;
   select.replaceChildren(new Option("Choose a theme", ""));
-  for (let index = 0; index < themes.length; index += 1) {
-    select.add(new Option(`${String(index + 1).padStart(2, "0")} · ${themes[index]}`, String(index + 1)));
+  for (const [code, name] of Object.entries(themes).sort(([left], [right]) => Number(left) - Number(right))) {
+    select.add(new Option(`${String(code).padStart(2, "0")} · ${name}`, String(code)));
   }
 }
 
@@ -65,7 +65,9 @@ async function initialize() {
     elements.oneDriveAuth.hidden = false;
     elements.oneDriveWarning.textContent = status.oneDrive.linkScope === "anonymous"
       ? "Anyone with the generated OneDrive link can view the PDF. Enable this only if that matches your sharing policy."
-      : `Generated links are limited to the OneDrive organization. Destination folder: ${status.oneDrive.folder || "OneDrive root"}.`;
+      : status.oneDrive.linkScope === "private"
+        ? `Generated PDFs require an account with access to the private OneDrive file. Destination folder: ${status.oneDrive.folder || "OneDrive root"}.`
+        : `Generated links are limited to the OneDrive organization. Destination folder: ${status.oneDrive.folder || "OneDrive root"}.`;
   }
   await loadJobs();
 }
