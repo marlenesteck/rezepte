@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/App.jsx --jsx=transform --format=esm --outfile=app.js",
+    "build": "node ./node_modules/esbuild/bin/esbuild src/App.jsx --jsx=transform --format=esm --outfile=app.js",
     "recipe:intake": "node tools/recipe-intake/server.mjs",
     "test": "node --test"
   },

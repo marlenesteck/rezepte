@@ -68,7 +68,7 @@ requires OneDrive permission. Supabase remains ratings-only and is not modified.
 1. Pull the latest `main` into the repository clone that will handle photo intake. Check that
    it is on `main` with a clean working tree.
 2. Install Node.js 20+, Git, and Tesseract with German and English language data (`deu`, `eng`).
-   In the repository run `npm install` and `npx playwright install chromium`.
+   In the repository run `npm install` and `node .\node_modules\playwright\cli.js install chromium`.
 3. Ensure Git commit identity is configured (`user.name`, `user.email`) and Git credentials can
    push to `origin/main`.
 4. In Microsoft Entra, use an app that allows personal Microsoft accounts and public-client /

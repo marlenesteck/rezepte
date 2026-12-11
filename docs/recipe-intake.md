@@ -15,7 +15,7 @@ The intake tool supports two workflows:
 - A clean Git working tree and Git authentication that can push to `origin/main`.
 - Tesseract OCR with German and English data (`deu` and `eng`).
 - Project dependencies and Playwright Chromium (`npm install` and
-  `npx playwright install chromium`).
+  `node .\node_modules\playwright\cli.js install chromium`).
 - A Microsoft Entra public-client app that allows personal Microsoft accounts and public
   client/device-code flows, with delegated `Files.ReadWrite` and `User.Read` permissions.
 
@@ -74,7 +74,7 @@ also wanted. The input folder can likewise be the OneDrive-synced folder used by
 ## Local review workflow
 
 1. Install dependencies with `npm install`.
-2. Install the PDF browser with `npx playwright install chromium`.
+2. Install the PDF browser with `node .\node_modules\playwright\cli.js install chromium`.
 3. Start the local importer with `npm run recipe:intake` or run
    `tools\recipe-intake\Start-RecipeIntake.cmd` on Windows.
 4. Open `http://127.0.0.1:4173` and add a supported photo to `data/intake/incoming`.
