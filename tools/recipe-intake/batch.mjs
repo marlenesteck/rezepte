@@ -21,7 +21,7 @@ import {
   getMainHeadIndex,
   pushMain,
 } from "./publisher.mjs";
-import { OneDriveSyncClient } from "./onedrive-sync.mjs";
+import { OneDriveLinkPrompt } from "./onedrive-link.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const maxImageBytes = 15 * 1024 * 1024;
@@ -410,7 +410,7 @@ async function processStages(context, batch, dependencies) {
     manifest.pdfUrl = await oneDrive.pdfUrl(manifest.pdfPath);
     manifest.status = "url-ready";
     await save();
-    console.log("OneDrive sync and private PDF link confirmed.");
+    console.log("Private OneDrive file URL provided.");
   }
 
   if (manifest.status === "uploaded" || manifest.status === "url-ready") {
@@ -492,7 +492,7 @@ export async function processIncomingBatch(options = {}) {
   const tesseract = options.tesseract || process.env.TESSERACT_CMD || "tesseract";
   const ocrLanguage = options.ocrLanguage || process.env.REZEPTE_OCR_LANG || "deu+eng";
   const publishEnabled = options.publishEnabled ?? process.env.REZEPTE_GITHUB_PUBLISH === "1";
-  const oneDrive = options.oneDrive || new OneDriveSyncClient({
+  const oneDrive = options.oneDrive || new OneDriveLinkPrompt({
     oneDriveRoot: process.env.REZEPTE_ONEDRIVE_ROOT || process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || "",
     outputFolder: pdfOutput,
   });
@@ -526,7 +526,7 @@ export async function processIncomingBatch(options = {}) {
 async function runCli() {
   console.log("Recipe photo batch started.");
   try {
-    const oneDrive = new OneDriveSyncClient({
+    const oneDrive = new OneDriveLinkPrompt({
       oneDriveRoot: process.env.REZEPTE_ONEDRIVE_ROOT || process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || "",
       outputFolder: process.env.REZEPTE_PDF_OUTPUT || join(repoRoot, "data", "intake", "output"),
     });

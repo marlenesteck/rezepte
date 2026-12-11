@@ -11,9 +11,9 @@ real end-to-end test on Mum's Windows laptop.
 From the live recipe site on Mum's Windows laptop, one button starts a terminal workflow. All
 supported photos in the configured input folder at the time of the batch snapshot become one
 recipe. The workflow OCRs the photos, creates one structured PDF directly in the OneDrive sync
-folder, waits for Graph to report its private `webUrl`, adds the recipe's
+folder, asks for the private OneDrive file URL after sync, adds the recipe's
 code/title/theme/tags/PDF URL to `data/recipes.json`, pushes that index change directly to
-`main`, and deletes the snapshotted photos only after sync and publication succeed.
+`main`, and deletes the snapshotted photos only after the URL is supplied and publication succeeds.
 
 The public recipe site stores recipe metadata and the private PDF URL. PDF access still
 requires OneDrive permission. Supabase remains ratings-only and is not modified.
@@ -44,9 +44,9 @@ requires OneDrive permission. Supabase remains ratings-only and is not modified.
   pages. Limit: 15 MB per photo, 20 photos and 100 MB total.
 - OCR output is automatically structured and marked not manually verified. Clear themes are
   inferred; unclear themes use `00 · TBD – call your son`.
-- The automatic batch writes PDFs to the OneDrive sync folder and reads `webUrl` via the official
-  Microsoft Graph PowerShell authentication module. It does not upload the PDF through Graph,
-  require a user-created Azure app, or create an anonymous sharing link.
+- The automatic batch writes PDFs to the OneDrive sync folder and prompts for the private file
+  URL after sync. It does not use Microsoft Graph, require an Azure app, upload the PDF, or create
+  a sharing link.
 - Git publication requires a clean working tree on `main`, stages only `data/recipes.json`,
   includes the required co-author trailer, and pushes to `origin main`.
 - Batch state, locking, exact-file checks, and resumable publication/cleanup avoid duplicate
@@ -55,13 +55,24 @@ requires OneDrive permission. Supabase remains ratings-only and is not modified.
 
 ## Validation already completed
 
-- `node --test tools/recipe-intake/*.test.mjs`: 23 tests passed on this Windows PC with the
-  installed Tesseract German/English data and Playwright Chromium.
-- The new OneDrive Graph PowerShell module imports successfully; the expected device-code and
-  Graph request cmdlets are available.
+- The new manual OneDrive URL prompt validates HTTPS OneDrive/SharePoint hosts and the configured
+  sync-folder path.
+- `npm.cmd test`: 22 passed, 1 skipped because Tesseract is not installed in this environment.
 - The PowerShell setup/processing scripts parse successfully, and `git diff --check` passes.
-- A real Microsoft sign-in, cloud sync confirmation, live GitHub publish, and fresh-photo
-  end-to-end run are still pending. The OneDrive `Incoming` folder was empty at last check.
+- Microsoft Graph device-code authentication repeatedly exceeded its 120-second timeout, and
+  WAM authentication failed because the terminal process had no window handle. The workflow now
+  avoids both authentication paths and asks for the private OneDrive file URL after sync.
+  OneDrive sync confirmation, recipe publication, and a fresh-photo end-to-end run are still pending.
+
+## Current batch
+
+- Batch `06-023` is still `pdf-ready`; its PDF exists in the configured OneDrive folder and its
+  snapshotted input photo is still present.
+- The recipe is not in `data/recipes.json`; no recipe-index commit or push was created.
+- Resume this batch first. Do not add a new photo before it finishes, or it may join the pending batch.
+- After OneDrive finishes syncing the PDF, open it online and copy its browser URL for the terminal
+  prompt. The batch will then publish the index and remove the snapshotted photo after a successful
+  push.
 
 ## Next steps on Mum's Windows laptop
 
@@ -73,18 +84,15 @@ requires OneDrive permission. Supabase remains ratings-only and is not modified.
    push to `origin/main`.
 4. Run `powershell -ExecutionPolicy Bypass -File .\tools\recipe-intake\Configure-RecipeIntake.ps1 -UseDefaults`
    for the standard OneDrive-synced input/output locations, or choose folders inside the OneDrive
-   sync root interactively. The script installs only `Microsoft.Graph.Authentication` if missing.
+   sync root interactively. The script requires no Graph or Azure setup.
 5. Run `powershell -ExecutionPolicy Bypass -File .\tools\recipe-intake\Install-RecipeIntakeProtocol.ps1`.
    This is per Windows user and does not require administrator access.
-6. Inspect the configured input folder and remove/move any old test photo that should not be
-   included. Place one fresh test photo there and click **Neues Rezept aus Fotos erstellen**
-   from the live site on that Windows laptop.
-7. On the first run, complete Microsoft sign-in and approve the official Graph client's
-   `Files.Read` access. Verify that OneDrive sync is detected, the PDF is in the synced output
-   folder, the index is pushed and appears on the live site, and only the snapshotted input photo
-   is deleted.
-8. Repeat with two or three photos to verify they become one recipe and the original images
-   appear as separate pages in its PDF.
+6. Resume the existing `06-023` batch by clicking **Neues Rezept aus Fotos erstellen** from the
+   live site on this Windows laptop. Do not add more photos yet.
+7. Wait for OneDrive sync, open the PDF online, and paste its private browser URL into the terminal
+   prompt. Verify the index push and live site update; the batch removes the photo only after the
+   push succeeds.
+8. Once `06-023` finishes, run the fresh-photo test, then repeat with two or three photos.
 
 Full setup instructions are in [recipe-intake.md](./recipe-intake.md). The processor and
 Windows scripts are in `tools/recipe-intake/`.
@@ -94,8 +102,8 @@ Windows scripts are in `tools/recipe-intake/`.
 - OCR is intentionally automatic and unreviewed. Two-column, blurry, rotated, or low-contrast
   photos can produce incorrect titles, quantities, ingredients, or instructions. Check the
   resulting PDF during the Windows test; source status is marked as not verified.
-- The Graph PowerShell authentication context is stored for the current Windows user; Microsoft
-  may request sign-in again if consent or the token cache expires.
+- The terminal pauses for the OneDrive file URL; do not use a generated sharing link. Readers
+  need existing OneDrive permission to open the private PDF.
 - A private PDF URL does not grant access by itself. Intended readers must already have
   permission to the OneDrive file/folder.
 - A failed Git push leaves the batch state and photos for retry. The local `main` branch must

@@ -38,16 +38,6 @@ try {
   if (-not $oneDriveRoot -or -not $env:REZEPTE_PDF_OUTPUT) {
     throw "OneDrive sync settings are missing. Run Configure-RecipeIntake.ps1 again."
   }
-  if ($env:REZEPTE_GRAPH_MODULE_MANIFEST) {
-    if (-not (Test-Path -LiteralPath $env:REZEPTE_GRAPH_MODULE_MANIFEST -PathType Leaf)) {
-      throw "The configured Microsoft Graph module manifest is missing. Run Configure-RecipeIntake.ps1 again."
-    }
-  } elseif (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {
-    throw "Microsoft Graph PowerShell is missing. Run Configure-RecipeIntake.ps1 again."
-  }
-  if (-not (Get-Command "pwsh.exe" -ErrorAction SilentlyContinue)) {
-    throw "PowerShell 7 is required for Microsoft Graph authentication. Install it with: winget install --id Microsoft.PowerShell --exact"
-  }
   $oneDriveRoot = [System.IO.Path]::GetFullPath($oneDriveRoot)
   $outputFolder = [System.IO.Path]::GetFullPath($env:REZEPTE_PDF_OUTPUT)
   $rootPrefix = $oneDriveRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar

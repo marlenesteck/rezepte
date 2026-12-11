@@ -7,10 +7,6 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $repoRoot
 
-if (-not (Get-Command "pwsh.exe" -ErrorAction SilentlyContinue)) {
-  throw "PowerShell 7 is required for Microsoft Graph authentication. Install it with: winget install --id Microsoft.PowerShell --exact"
-}
-
 $oneDriveRoot = $env:OneDrive
 if ([string]::IsNullOrWhiteSpace($oneDriveRoot)) { $oneDriveRoot = $env:OneDriveConsumer }
 if ([string]::IsNullOrWhiteSpace($oneDriveRoot)) { $oneDriveRoot = $env:OneDriveCommercial }
@@ -45,23 +41,6 @@ if (-not (Get-Command $tesseract -ErrorAction SilentlyContinue)) {
   throw "Tesseract was not found. Enter the command or full path to tesseract.exe."
 }
 
-if (-not (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) {
-  Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force -ErrorAction Stop | Out-Null
-}
-if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {
-  Write-Host "Installing the official Microsoft Graph PowerShell authentication module..."
-  Install-Module Microsoft.Graph.Authentication -Scope CurrentUser -Repository PSGallery -Force -ErrorAction Stop
-}
-$graphModule = Get-Module -ListAvailable -Name Microsoft.Graph.Authentication |
-  Sort-Object Version -Descending |
-  Select-Object -First 1
-if (-not $graphModule) {
-  throw "Microsoft.Graph.Authentication could not be found after setup."
-}
-$graphModuleManifest = Join-Path $graphModule.ModuleBase "Microsoft.Graph.Authentication.psd1"
-if (-not (Test-Path -LiteralPath $graphModuleManifest -PathType Leaf)) {
-  throw "Microsoft.Graph.Authentication module manifest was not found: $graphModuleManifest"
-}
 New-Item -ItemType Directory -Force -Path $inbox | Out-Null
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $settingsDirectory = Join-Path $env:APPDATA "Rezepte"
@@ -73,7 +52,6 @@ $values = [ordered]@{
   REZEPTE_PDF_OUTPUT = $output
   TESSERACT_CMD = $tesseract
   TESSDATA_PREFIX = (Join-Path $env:APPDATA "Rezepte\tessdata")
-  REZEPTE_GRAPH_MODULE_MANIFEST = $graphModuleManifest
   REZEPTE_GITHUB_PUBLISH = "1"
 }
 $settings = foreach ($entry in $values.GetEnumerator()) {

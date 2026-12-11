@@ -17,13 +17,7 @@ The intake tool supports two workflows:
 - Project dependencies and Playwright Chromium (`npm install` and
   `node .\node_modules\playwright\cli.js install chromium`).
 - The OneDrive Desktop sync client signed into the Microsoft account that owns the recipe folder.
-- PowerShell 7. Microsoft Graph authentication can fail with a listener error under Windows
-  PowerShell 5.1; install the official Microsoft package with
-  `winget install --id Microsoft.PowerShell --exact`.
-- The official `Microsoft.Graph.Authentication` PowerShell module. The setup script installs
-  this module for the current Windows user and records its manifest path so PowerShell 7 can
-  import it even when the module was installed under the Windows PowerShell module directory;
-  it does not install the full Graph SDK.
+- No Azure app registration, Microsoft Graph module, or separate upload tool is required.
 
 ### One-time setup on Mum's laptop
 
@@ -42,18 +36,16 @@ The intake tool supports two workflows:
 5. Open the live recipe page in a Windows browser. Add one or more JPG, PNG, or WEBP photos to
    the configured input folder, then click **Neues Rezept aus Fotos erstellen**.
 
-Windows may ask permission to open the external application. On the first run, the official
-Microsoft Graph PowerShell client requests `Files.Read` access to the signed-in OneDrive
-account. Complete the Microsoft sign-in/consent shown in the terminal. The Graph module stores
-its authentication context for the current Windows user; if Microsoft later requires it, sign
-in again.
+Windows may ask permission to open the external application. The PDF is created directly in the
+configured OneDrive-synced output folder. Wait for OneDrive to finish syncing it, open the file
+online in OneDrive, and paste the browser address into the terminal prompt. Copy the file URL
+from the address bar; do not create or paste a sharing link. The prompt accepts HTTPS OneDrive
+and SharePoint URLs only. This avoids Graph sign-in, device codes, app registrations, and uploads.
 
-The PDF is created directly in the configured OneDrive-synced output folder. The batch makes
-no Graph upload and creates no sharing link: it polls Microsoft Graph until OneDrive reports
-the synced file and its private HTTPS `webUrl`. The recipe title/tags and URL are then added
-to `data/recipes.json`, and the index commit is pushed to `main`. Input photos are removed
-only after sync is confirmed and the GitHub push succeeds. The static site updates after the
-GitHub Pages deployment finishes. Supabase is not changed; it remains ratings-only.
+The recipe title, tags, and private file URL are then added to `data/recipes.json`, and the index
+commit is pushed to `main`. Input photos are removed only after the URL is provided and the GitHub
+push succeeds. The static site updates after the GitHub Pages deployment finishes. Supabase is
+not changed; it remains ratings-only.
 
 The web page explains that processing must be started on Mum's Windows laptop when opened on
 an iPad, iPhone, Mac, or another unsupported device. The protocol handler is local to the
