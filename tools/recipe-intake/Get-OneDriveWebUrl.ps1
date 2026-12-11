@@ -13,10 +13,17 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {
-  throw "Microsoft.Graph.Authentication is missing. Run: Install-Module Microsoft.Graph.Authentication -Scope CurrentUser"
+if ($env:REZEPTE_GRAPH_MODULE_MANIFEST) {
+  if (-not (Test-Path -LiteralPath $env:REZEPTE_GRAPH_MODULE_MANIFEST -PathType Leaf)) {
+    throw "The configured Microsoft Graph module manifest is missing: $env:REZEPTE_GRAPH_MODULE_MANIFEST"
+  }
+  Import-Module -Name $env:REZEPTE_GRAPH_MODULE_MANIFEST -ErrorAction Stop
+} else {
+  if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {
+    throw "Microsoft.Graph.Authentication is missing. Run: Install-Module Microsoft.Graph.Authentication -Scope CurrentUser"
+  }
+  Import-Module Microsoft.Graph.Authentication -ErrorAction Stop
 }
-Import-Module Microsoft.Graph.Authentication -ErrorAction Stop
 
 $root = [System.IO.Path]::GetFullPath($OneDriveRoot).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
 $file = [System.IO.Path]::GetFullPath($LocalFile)

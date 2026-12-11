@@ -21,7 +21,9 @@ The intake tool supports two workflows:
   PowerShell 5.1; install the official Microsoft package with
   `winget install --id Microsoft.PowerShell --exact`.
 - The official `Microsoft.Graph.Authentication` PowerShell module. The setup script installs
-  this module for the current Windows user; it does not install the full Graph SDK.
+  this module for the current Windows user and records its manifest path so PowerShell 7 can
+  import it even when the module was installed under the Windows PowerShell module directory;
+  it does not install the full Graph SDK.
 
 ### One-time setup on Mum's laptop
 

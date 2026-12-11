@@ -52,6 +52,16 @@ if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {
   Write-Host "Installing the official Microsoft Graph PowerShell authentication module..."
   Install-Module Microsoft.Graph.Authentication -Scope CurrentUser -Repository PSGallery -Force -ErrorAction Stop
 }
+$graphModule = Get-Module -ListAvailable -Name Microsoft.Graph.Authentication |
+  Sort-Object Version -Descending |
+  Select-Object -First 1
+if (-not $graphModule) {
+  throw "Microsoft.Graph.Authentication could not be found after setup."
+}
+$graphModuleManifest = Join-Path $graphModule.ModuleBase "Microsoft.Graph.Authentication.psd1"
+if (-not (Test-Path -LiteralPath $graphModuleManifest -PathType Leaf)) {
+  throw "Microsoft.Graph.Authentication module manifest was not found: $graphModuleManifest"
+}
 New-Item -ItemType Directory -Force -Path $inbox | Out-Null
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $settingsDirectory = Join-Path $env:APPDATA "Rezepte"
@@ -63,6 +73,7 @@ $values = [ordered]@{
   REZEPTE_PDF_OUTPUT = $output
   TESSERACT_CMD = $tesseract
   TESSDATA_PREFIX = (Join-Path $env:APPDATA "Rezepte\tessdata")
+  REZEPTE_GRAPH_MODULE_MANIFEST = $graphModuleManifest
   REZEPTE_GITHUB_PUBLISH = "1"
 }
 $settings = foreach ($entry in $values.GetEnumerator()) {
