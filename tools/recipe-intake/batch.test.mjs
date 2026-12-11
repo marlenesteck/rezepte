@@ -18,17 +18,27 @@ async function createRepository(directory) {
   execFileSync("git", ["init", "--bare", remote], { stdio: "ignore" });
   git(repository, "config", "user.name", "Recipe Test");
   git(repository, "config", "user.email", "recipe-test@example.invalid");
-  await writeFile(join(repository, "data", "recipes.json"), '{"themes":{},"recipes":[]}\n', "utf8");
+  const initialIndex = [
+    "{",
+    '  "themes": {},',
+    '  "recipes": [',
+    '    {"code":"00-001","title":"Existing","theme":0,"keywords":"[legacy]"},',
+    '    {"code":"00-002","title":"Second","theme":0}',
+    "  ]",
+    "}",
+    "",
+  ].join("\n");
+  await writeFile(join(repository, "data", "recipes.json"), initialIndex, "utf8");
   git(repository, "add", "data/recipes.json");
   git(repository, "commit", "-m", "Initial index");
   git(repository, "remote", "add", "origin", remote);
   git(repository, "push", "-u", "origin", "main");
-  return { repository, remote, indexPath: join(repository, "data", "recipes.json") };
+  return { repository, remote, indexPath: join(repository, "data", "recipes.json"), initialIndex };
 }
 
 test("batch treats multiple photos as one private recipe and retains inputs until main push succeeds", async () => {
   const directory = await mkdtemp(join(tmpdir(), "recipe-batch-test-"));
-  const { repository, remote, indexPath } = await createRepository(directory);
+  const { repository, remote, indexPath, initialIndex } = await createRepository(directory);
   const intakeRoot = join(directory, "intake");
   const inbox = join(intakeRoot, "incoming");
   const output = join(intakeRoot, "output");
@@ -99,9 +109,11 @@ test("batch treats multiple photos as one private recipe and retains inputs unti
     assert.deepEqual(await readdir(inbox), []);
     assert.equal(await readFile(state.finalPdfPath, "utf8"), "%PDF-test");
     assert.equal(state.ocrCalls, 2);
-    const updatedIndex = JSON.parse(await readFile(indexPath, "utf8"));
-    assert.equal(updatedIndex.recipes.length, 1);
-    assert.equal(updatedIndex.recipes[0].pdfUrl, "https://onedrive.example/private-item");
+    const indexText = await readFile(indexPath, "utf8");
+    const updatedIndex = JSON.parse(indexText);
+    assert.equal(updatedIndex.recipes.length, 3);
+    assert.equal(updatedIndex.recipes[2].pdfUrl, "https://onedrive.example/private-item");
+    assert.equal(indexText.split("\n").length, initialIndex.split("\n").length + 1);
     assert.match(git(directory, "--git-dir", remote, "show", "main:data/recipes.json"), /01-001/);
   } finally {
     await rm(directory, { recursive: true, force: true });

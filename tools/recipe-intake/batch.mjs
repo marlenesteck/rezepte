@@ -311,6 +311,57 @@ async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguag
   };
 }
 
+function findArrayEnd(text, start) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const character = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === "\"") inString = false;
+    } else if (character === "\"") {
+      inString = true;
+    } else if (character === "[") {
+      depth += 1;
+    } else if (character === "]" && --depth === 0) {
+      return index;
+    }
+  }
+  throw new Error("Could not locate the end of the recipes array in data/recipes.json.");
+}
+
+function appendRecipeRecord(currentText, recipeCount, recipeRecord) {
+  const recipesKey = currentText.indexOf("\"recipes\"");
+  const arrayStart = currentText.indexOf("[", recipesKey);
+  if (recipesKey < 0 || arrayStart < 0) {
+    throw new Error("Could not locate the recipes array in data/recipes.json.");
+  }
+  const arrayEnd = findArrayEnd(currentText, arrayStart);
+  const record = JSON.stringify(recipeRecord);
+  if (recipeCount === 0) {
+    const body = currentText.slice(arrayStart + 1, arrayEnd);
+    if (!body.includes("\n")) {
+      return `${currentText.slice(0, arrayStart + 1)}${record}${currentText.slice(arrayEnd)}`;
+    }
+    const closingLineStart = currentText.lastIndexOf("\n", arrayEnd) + 1;
+    const closingIndent = currentText.slice(closingLineStart, arrayEnd);
+    return `${currentText.slice(0, arrayStart + 1)}\n${closingIndent}  ${record}\n${closingIndent}${currentText.slice(arrayEnd)}`;
+  }
+
+  let lastValue = arrayEnd - 1;
+  while (/\s/.test(currentText[lastValue])) lastValue -= 1;
+  const firstRecord = currentText.indexOf("{", arrayStart + 1);
+  const firstRecordLine = currentText.lastIndexOf("\n", firstRecord) + 1;
+  const itemIndent = currentText.slice(firstRecordLine, firstRecord);
+  const separator = currentText.slice(arrayStart + 1, arrayEnd).includes("\n")
+    ? `,\n${itemIndent}`
+    : ",";
+  const insertionPoint = lastValue + 1;
+  return `${currentText.slice(0, insertionPoint)}${separator}${record}${currentText.slice(insertionPoint)}`;
+}
+
 async function writeIndexEntry(indexPath, backupsRoot, manifest, manifestPath) {
   const currentText = await readFile(indexPath, "utf8");
   const index = JSON.parse(currentText);
@@ -331,8 +382,7 @@ async function writeIndexEntry(indexPath, backupsRoot, manifest, manifestPath) {
   } else {
     const backupName = `${new Date().toISOString().replaceAll(":", "-")}-recipes.json`;
     await writeFile(join(backupsRoot, backupName), currentText, "utf8");
-    index.recipes.push(recipeRecord);
-    updated = `${JSON.stringify(index, null, 2)}\n`;
+    updated = appendRecipeRecord(currentText, index.recipes.length, recipeRecord);
   }
   manifest.indexBeforeSha256 = hash(Buffer.from(currentText));
   manifest.indexAfterSha256 = hash(Buffer.from(updated));
