@@ -1,4 +1,4 @@
-// Zutatensuche Ungekocht – App-Logik als JSX (lesbare Fassung von ../app.js).
+// Rezeptsuche – App-Logik als JSX (lesbare Fassung von ../app.js).
 // ACHTUNG: Diese Datei läuft nicht direkt im Browser und wird von index.html nicht
 // geladen. Nach Änderungen hier mit einem JSX-Compiler (klassisches Runtime-Ziel,
 // React.createElement) nach ../app.js übersetzen, z. B.:
@@ -583,7 +583,7 @@ function App() {
   };
   return (
     <Page
-      title="Zutatensuche Ungekocht"
+      title="Rezeptsuche"
       summary="Rezepte, Sammlungen und Referenz-PDFs durchsuchen. Mehrere Wörter und ausgewählte Zutaten müssen alle vorkommen. Verknüpfte PDFs öffnen in OneDrive; fehlende PDF-Links sind markiert."
       width="wide"
     >

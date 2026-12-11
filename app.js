@@ -517,7 +517,7 @@ function App() {
   return /* @__PURE__ */ React.createElement(
     Page,
     {
-      title: "Zutatensuche Ungekocht",
+      title: "Rezeptsuche",
       summary: "Rezepte, Sammlungen und Referenz-PDFs durchsuchen. Mehrere W\xF6rter und ausgew\xE4hlte Zutaten m\xFCssen alle vorkommen. Verkn\xFCpfte PDFs \xF6ffnen in OneDrive; fehlende PDF-Links sind markiert.",
       width: "wide"
     },

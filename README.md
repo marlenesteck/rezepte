@@ -1,4 +1,4 @@
-# Zutatensuche Ungekocht
+# Rezeptsuche
 
 Rezeptübersicht mit Zutatensuche: Man sucht nach einer oder mehreren Zutaten (Textfeld oder
 Zutaten-Chips), filtert nach Thema, und ein Klick auf einen verknüpften Eintrag öffnet das
