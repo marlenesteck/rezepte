@@ -34,11 +34,20 @@ try {
 
   $tesseract = Get-Command $env:TESSERACT_CMD -ErrorAction SilentlyContinue
   if (-not $tesseract) { throw "Tesseract OCR was not found. Check TESSERACT_CMD in the setup settings." }
-  if (-not $env:REZEPTE_GRAPH_CLIENT_ID -or
-      -not $env:REZEPTE_ONEDRIVE_FOLDER -or
-      $env:REZEPTE_ONEDRIVE_LINK_SCOPE -ne "private" -or
+  $oneDriveRoot = $env:REZEPTE_ONEDRIVE_ROOT
+  if (-not $oneDriveRoot -or -not $env:REZEPTE_PDF_OUTPUT) {
+    throw "OneDrive sync settings are missing. Run Configure-RecipeIntake.ps1 again."
+  }
+  if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {
+    throw "Microsoft Graph PowerShell is missing. Run Configure-RecipeIntake.ps1 again."
+  }
+  $oneDriveRoot = [System.IO.Path]::GetFullPath($oneDriveRoot)
+  $outputFolder = [System.IO.Path]::GetFullPath($env:REZEPTE_PDF_OUTPUT)
+  $rootPrefix = $oneDriveRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+  if ((-not $outputFolder.Equals($oneDriveRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
+       -not $outputFolder.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) -or
       $env:REZEPTE_GITHUB_PUBLISH -ne "1") {
-    throw "Private OneDrive and direct GitHub publication settings are incomplete. Run Configure-RecipeIntake.ps1 again."
+    throw "OneDrive sync output and direct GitHub publication settings are incomplete. Run Configure-RecipeIntake.ps1 again."
   }
 
   Write-Host "Starting automatic recipe processing from $env:REZEPTE_INBOX"

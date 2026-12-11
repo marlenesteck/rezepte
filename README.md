@@ -154,13 +154,12 @@ Titeln und `keywords`. Die Regeln und Prüfpunkte für künftig erstellte Rezept
 
 ## Lokaler Foto-Import
 
-Für den lokalen, Windows-/macOS-fähigen Foto-Import siehe
-[docs/recipe-intake.md](docs/recipe-intake.md). Die Anwendung überwacht einen Eingangsordner,
-liest Fotos lokal per OCR und erzeugt nach manueller Gegenprüfung ein strukturiertes PDF.
-Mit eingerichteter Microsoft-Graph-Anmeldung kann die Anwendung das PDF zu OneDrive laden und
-einen Freigabelink erzeugen; GitHub-CLI kann den Index als Pull Request einreichen. Details und
-die nötigen Zugriffseinstellungen stehen in der Dokumentation. Fotos werden nicht an einen
-OCR-Dienst gesendet.
+Für den Foto-Import auf dem Windows-Laptop und den lokalen Review-Import siehe
+[docs/recipe-intake.md](docs/recipe-intake.md). Auf dem konfigurierten Windows-Laptop kann ein
+Website-Button Fotos lokal per OCR verarbeiten, ein strukturiertes PDF direkt im OneDrive-
+Sync-Ordner speichern und den Rezeptindex nach GitHub veröffentlichen. Ein zusätzlicher Graph-
+Upload des PDFs ist nicht nötig. Der lokale Review-Import bleibt für manuelle OCR-Korrekturen
+verfügbar. Fotos werden nicht an einen OCR-Dienst gesendet.
 
 ## Sortierung und Typ-Filter
 

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
 import { copyFile, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +21,7 @@ import {
   getMainHeadIndex,
   pushMain,
 } from "./publisher.mjs";
-import { OneDriveClient } from "./onedrive.mjs";
+import { OneDriveSyncClient } from "./onedrive-sync.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const maxImageBytes = 15 * 1024 * 1024;
@@ -38,6 +39,25 @@ function batchSignature(photos) {
 
 async function hashFile(path) {
   return hash(await readFile(path));
+}
+
+async function fileExists(path) {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+async function removeStagedPdf(directory, manifest) {
+  if (!manifest.pdfFileName) return;
+  try {
+    await unlink(join(directory, manifest.pdfFileName));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
 }
 
 function logProgress(label, complete = 0, total = 0) {
@@ -183,6 +203,7 @@ async function resumePendingDeletion(batchesRoot, inbox) {
         if (error.code !== "ENOENT") throw error;
       }
     }
+    await removeStagedPdf(dirname(path), manifest);
     manifest.status = "done";
     manifest.completedAt = new Date().toISOString();
     await saveManifest(path, manifest);
@@ -356,37 +377,43 @@ async function processStages(context, batch, dependencies) {
   }
   if (manifest.status === "extracted") {
     logProgress(`Generating ${manifest.pdfFileName}`, 0, 1);
-    await makePdf(
-      manifest.recipe,
-      join(directory, "sources", manifest.photos[0].workingName),
-      manifest.pdfPath,
-      manifest.photos.slice(1).map((photo) => join(directory, "sources", photo.workingName)),
-    );
+    const stagedPdfPath = join(directory, manifest.pdfFileName);
+    if (!(await fileExists(stagedPdfPath))) {
+      const temporaryPdfPath = `${stagedPdfPath}.tmp`;
+      try {
+        await unlink(temporaryPdfPath);
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      await makePdf(
+        manifest.recipe,
+        join(directory, "sources", manifest.photos[0].workingName),
+        temporaryPdfPath,
+        manifest.photos.slice(1).map((photo) => join(directory, "sources", photo.workingName)),
+      );
+      await rename(temporaryPdfPath, stagedPdfPath);
+    }
+    try {
+      await copyFile(stagedPdfPath, manifest.pdfPath, fsConstants.COPYFILE_EXCL);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      if (await hashFile(stagedPdfPath) !== await hashFile(manifest.pdfPath)) {
+        throw new Error(`PDF output already exists and does not match this batch: ${manifest.pdfPath}`);
+      }
+    }
     manifest.status = "pdf-ready";
     await save();
-    logProgress("PDF generated in output", 1, 1);
+    logProgress("PDF saved in OneDrive sync folder", 1, 1);
   }
 
   if (manifest.status === "pdf-ready") {
-    const existing = await oneDrive.getItemByPath(manifest.pdfFileName);
-    let item;
-    if (existing) {
-      if (!(await oneDrive.matchesLocalFile(manifest.pdfPath, existing))) {
-        throw new Error(`OneDrive already contains a different file named '${manifest.pdfFileName}'.`);
-      }
-      item = existing;
-    } else {
-      item = await oneDrive.uploadPdf(manifest.pdfPath, manifest.pdfFileName);
-    }
-    if (!item.id) throw new Error("Microsoft Graph did not return a OneDrive file ID.");
-    manifest.oneDriveItemId = item.id;
-    manifest.pdfUrl = await oneDrive.pdfUrl(item);
-    manifest.status = "uploaded";
+    manifest.pdfUrl = await oneDrive.pdfUrl(manifest.pdfPath);
+    manifest.status = "url-ready";
     await save();
-    console.log("Private OneDrive PDF link confirmed.");
+    console.log("OneDrive sync and private PDF link confirmed.");
   }
 
-  if (manifest.status === "uploaded") {
+  if (manifest.status === "uploaded" || manifest.status === "url-ready") {
     await checkClean(repoPath, indexPath);
     await writeIndexEntry(indexPath, context.backupsRoot, manifest, manifestPath);
     console.log("Recipe title and tags added to data/recipes.json.");
@@ -443,6 +470,7 @@ async function processStages(context, batch, dependencies) {
         if (error.code !== "ENOENT") throw error;
       }
     }
+    await removeStagedPdf(directory, manifest);
     manifest.status = "done";
     manifest.completedAt = new Date().toISOString();
     await save();
@@ -464,10 +492,9 @@ export async function processIncomingBatch(options = {}) {
   const tesseract = options.tesseract || process.env.TESSERACT_CMD || "tesseract";
   const ocrLanguage = options.ocrLanguage || process.env.REZEPTE_OCR_LANG || "deu+eng";
   const publishEnabled = options.publishEnabled ?? process.env.REZEPTE_GITHUB_PUBLISH === "1";
-  const oneDrive = options.oneDrive || new OneDriveClient({
-    clientId: process.env.REZEPTE_GRAPH_CLIENT_ID || "",
-    folder: process.env.REZEPTE_ONEDRIVE_FOLDER || "",
-    linkScope: process.env.REZEPTE_ONEDRIVE_LINK_SCOPE || "",
+  const oneDrive = options.oneDrive || new OneDriveSyncClient({
+    oneDriveRoot: process.env.REZEPTE_ONEDRIVE_ROOT || process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || "",
+    outputFolder: pdfOutput,
   });
 
   await Promise.all([mkdir(inbox, { recursive: true }), mkdir(batchesRoot, { recursive: true }), mkdir(backupsRoot, { recursive: true }), mkdir(pdfOutput, { recursive: true })]);
@@ -477,8 +504,8 @@ export async function processIncomingBatch(options = {}) {
       return { status: "cleanup-resumed" };
     }
     const photos = await snapshotPhotos(inbox);
-    if (!oneDrive.configured || oneDrive.linkScope !== "private") {
-      throw new Error("Configure REZEPTE_GRAPH_CLIENT_ID, REZEPTE_ONEDRIVE_FOLDER, and REZEPTE_ONEDRIVE_LINK_SCOPE=private.");
+    if (!oneDrive.configured) {
+      throw new Error("Set REZEPTE_PDF_OUTPUT to a folder inside the OneDrive sync root.");
     }
     if (!publishEnabled) {
       throw new Error("Direct GitHub publication is disabled. Set REZEPTE_GITHUB_PUBLISH=1 after setup.");
@@ -490,12 +517,6 @@ export async function processIncomingBatch(options = {}) {
       await (options.dependencies?.assertMainWorkingTreeClean || assertMainWorkingTreeClean)(repoPath, indexPath);
     }
     if (batch.value.status === "done") throw new Error("This input batch was already completed; remove the photos before retrying.");
-    if (["snapshotted", "extracted", "pdf-ready"].includes(batch.value.status) &&
-        typeof oneDrive.startLogin === "function" &&
-        oneDrive.loginStatus?.().status !== "authorized") {
-      const device = await oneDrive.startLogin();
-      if (device.userCode) options.onDeviceCode?.(device);
-    }
     return await processStages(context, batch, options.dependencies || {});
   } finally {
     await releaseLock();
@@ -505,18 +526,11 @@ export async function processIncomingBatch(options = {}) {
 async function runCli() {
   console.log("Recipe photo batch started.");
   try {
-    const oneDrive = new OneDriveClient({
-      clientId: process.env.REZEPTE_GRAPH_CLIENT_ID || "",
-      folder: process.env.REZEPTE_ONEDRIVE_FOLDER || "",
-      linkScope: process.env.REZEPTE_ONEDRIVE_LINK_SCOPE || "",
+    const oneDrive = new OneDriveSyncClient({
+      oneDriveRoot: process.env.REZEPTE_ONEDRIVE_ROOT || process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || "",
+      outputFolder: process.env.REZEPTE_PDF_OUTPUT || join(repoRoot, "data", "intake", "output"),
     });
-    await processIncomingBatch({
-      oneDrive,
-      onDeviceCode: (signIn) => {
-        console.log(`OneDrive sign-in required: open ${signIn.verificationUri} and enter code ${signIn.userCode}.`);
-        console.log("Waiting for Microsoft sign-in...");
-      },
-    });
+    await processIncomingBatch({ oneDrive });
   } catch (error) {
     console.error(`ERROR: ${error.message}`);
     process.exitCode = 1;

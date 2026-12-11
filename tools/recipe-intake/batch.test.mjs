@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { processIncomingBatch } from "./batch.mjs";
 
 function git(directory, ...args) {
@@ -39,13 +39,15 @@ test("batch treats multiple photos as one private recipe and retains inputs unti
   await writeFile(earlier, "earlier photo");
   await utimes(earlier, new Date("2025-01-01T00:00:00Z"), new Date("2025-01-01T00:00:00Z"));
   await utimes(later, new Date("2025-01-02T00:00:00Z"), new Date("2025-01-02T00:00:00Z"));
-  const state = { ocrCalls: 0, pdfSourceCount: 0, pushCalls: 0 };
+  const state = { ocrCalls: 0, pdfSourceCount: 0, pushCalls: 0, finalPdfPath: "" };
   const oneDrive = {
     configured: true,
-    linkScope: "private",
-    async getItemByPath() { return null; },
-    async uploadPdf() { return { id: "private-item", webUrl: "https://onedrive.example/private-item" }; },
-    async pdfUrl(item) { return item.webUrl; },
+    async pdfUrl(path) {
+      assert.equal(dirname(path), output);
+      state.finalPdfPath = path;
+      assert.equal(await readFile(path, "utf8"), "%PDF-test");
+      return "https://onedrive.example/private-item";
+    },
   };
   const dependencies = {
     async ocr(path) {
@@ -95,6 +97,7 @@ test("batch treats multiple photos as one private recipe and retains inputs unti
     assert.equal(result.code, "01-001");
     assert.equal(result.deleted, 2);
     assert.deepEqual(await readdir(inbox), []);
+    assert.equal(await readFile(state.finalPdfPath, "utf8"), "%PDF-test");
     assert.equal(state.ocrCalls, 2);
     const updatedIndex = JSON.parse(await readFile(indexPath, "utf8"));
     assert.equal(updatedIndex.recipes.length, 1);
