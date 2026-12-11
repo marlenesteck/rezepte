@@ -1,0 +1,297 @@
+import { basename, extname } from "node:path";
+
+export const THEMES = [
+  "Apéro & Snacks",
+  "Salate",
+  "Suppen",
+  "Vorspeisen & Carpaccio",
+  "Fleisch & Geflügel",
+  "Fisch",
+  "Pasta, Reis & Getreide",
+  "Vegetarisch",
+  "Beilagen & Toppings",
+  "Desserts",
+  "Kuchen & Gebäck",
+  "Drinks",
+];
+
+export const IMAGE_TYPES = new Map([
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".png", "image/png"],
+  [".webp", "image/webp"],
+]);
+
+export function normalizeKeywords(values) {
+  const words = values
+    .join(" ")
+    .toLocaleLowerCase("de-CH")
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+  return [...new Set(words.filter((word) => !/^\d+$/.test(word)))].join(" ");
+}
+
+export function extractRecipeCandidates(ocrText) {
+  const lines = String(ocrText || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const ingredientHeading = /^(zutaten(?:liste)?|zutaten für|das braucht(?:['’]?s)?|ingredients)\b/i;
+  const instructionHeading = /^(zubereitung|zubereiten|und so wird(?:['’]?s)?|so wird(?:['’]?s)?|vorgehen|method)\b/i;
+  const endHeading = /^(tipp|tips?|quelle|source|nährwerte|nutrition)\b/i;
+  const ingredientIndex = lines.findIndex((line) => ingredientHeading.test(line));
+  const instructionIndex = lines.findIndex((line) => instructionHeading.test(line));
+  const markerIndex = lines.findIndex((line) =>
+    /\b(?:hauptgericht|vorspeise|dessert|beilage|salat)\b.*\bfür\s+\d+\s+perso(?:n(?:en)?|ne)\b/i.test(line),
+  );
+  const stepMatch = (line) =>
+    /(?:^|\s)\d{1,2}[.)](?:\s+|(?=\p{L}))(.+)/u.exec(line);
+  const servingLine = lines.find((line) => /\bfür\s+\d+\s+perso(?:n(?:en)?|ne)\b/i.test(line)) || "";
+  const servings = /\bfür\s+(\d+)\s+perso(?:n(?:en)?|ne)\b/i.exec(servingLine)?.[1] || "";
+  const cleanTitleLine = (line) => line
+    .replace(/[^\p{L}\p{N}\s-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const titlePrefix = (line) => {
+    const words = cleanTitleLine(line).split(/\s+/);
+    const trailingTitleWords = [];
+    for (const word of words.reverse()) {
+      if (!/^\p{Lu}/u.test(word)) break;
+      trailingTitleWords.unshift(word);
+    }
+    return trailingTitleWords.slice(-3).join(" ");
+  };
+  let title = lines.find((line) => !ingredientHeading.test(line) && !instructionHeading.test(line)) || "";
+  if (markerIndex >= 0) {
+    const windowStart = Math.max(0, markerIndex - 10);
+    const titleLines = lines.slice(windowStart, markerIndex);
+    const hyphenatedIndex = titleLines.findLastIndex((line) =>
+      /[\p{L}]+-[\p{L}]+/u.test(cleanTitleLine(line)),
+    );
+    if (hyphenatedIndex >= 0) {
+      const previous = titlePrefix(titleLines[hyphenatedIndex - 1] || "");
+      const current = /[\p{L}]+-[\p{L}]+/u.exec(cleanTitleLine(titleLines[hyphenatedIndex]))?.[0] || "";
+      title = [previous, current].filter(Boolean).join(" ");
+    }
+  }
+  const inlineContent = (line) => {
+    const colon = line.indexOf(":");
+    if (colon < 0) return "";
+    const content = line.slice(colon + 1).trim();
+    return /^für\s+\d+\b/i.test(content) ? "" : content;
+  };
+  const beforeEndHeading = (section) => {
+    const end = section.findIndex((line) => endHeading.test(line));
+    return end < 0 ? section : section.slice(0, end);
+  };
+  const cleanIngredient = (line) => {
+    const value = line.replace(/^[-•*]\s*/, "").trim();
+    return /:$/.test(value) && !/^\d/.test(value) ? `## ${value.replace(/:$/, "").trim()}` : value;
+  };
+  const ingredientSection = ingredientIndex < 0
+    ? []
+    : [
+        inlineContent(lines[ingredientIndex]),
+        ...lines.slice(ingredientIndex + 1,
+          instructionIndex > ingredientIndex ? instructionIndex : lines.length),
+      ].filter(Boolean);
+  const instructionSection = instructionIndex >= 0
+    ? [
+        inlineContent(lines[instructionIndex]),
+        ...lines.slice(instructionIndex + 1,
+          ingredientIndex > instructionIndex ? ingredientIndex : lines.length),
+      ].filter(Boolean)
+    : [];
+  const stepIndex = lines.findIndex((line) => stepMatch(line));
+  const looseIngredientLines = markerIndex < 0
+    ? []
+    : lines.slice(markerIndex + 1, stepIndex > markerIndex ? stepIndex : lines.length)
+      .map((line) => {
+        const unitAmount = /(?:^|\s)(\d+(?:[.,]\d+)?\s*(?:kg|mg|g|ml|cl|dl|l|el|tl|stk|bund|prise|dose)\s*\p{L}[\p{L}\p{N}]*)/iu.exec(line);
+        const itemCount = /(?:^|\s)(\d+(?:[.,]\d+)?(?:\s+\p{Lu}[\p{L}\p{N}]{2,}|(?=\p{Lu})\p{Lu}[\p{L}\p{N}]{2,}))/u.exec(line);
+        const spice = /\b(?:salz|pfeffer)\b/iu.exec(line);
+        return unitAmount?.[1]?.trim() || itemCount?.[1]?.trim() || spice?.[0] || "";
+      });
+  const ingredients = ingredientIndex >= 0
+    ? beforeEndHeading(ingredientSection).map(cleanIngredient).filter(Boolean)
+    : looseIngredientLines.map(cleanIngredient).filter(Boolean);
+  let instructions = instructionIndex >= 0
+    ? beforeEndHeading(instructionSection)
+      .map((line) => line.replace(/^(?:\d+[.)]|[-•*])\s*/, "").trim())
+      .filter(Boolean)
+    : [];
+  if (instructions.length === 0 && stepIndex >= 0) {
+    instructions = lines.slice(stepIndex)
+      .map((line) => stepMatch(line)?.[1]?.trim() || "")
+      .filter(Boolean);
+  }
+  return { title, ingredients, instructions, servings };
+}
+
+export function nextRecipeCode(recipes, theme) {
+  const themeCode = String(theme).padStart(2, "0");
+  if (!/^(0[1-9]|1[0-2])$/.test(themeCode)) {
+    throw new Error("Recipe theme must be between 1 and 12.");
+  }
+  const codes = recipes.map((recipe) => recipe.code);
+  const maximum = codes.reduce((current, code) => {
+    const match = new RegExp(`^${themeCode}-(\\d{3})$`).exec(String(code));
+    return match ? Math.max(current, Number(match[1])) : current;
+  }, 0);
+  if (maximum >= 999) throw new Error(`No recipe numbers remain in theme ${themeCode}.`);
+  const result = `${themeCode}-${String(maximum + 1).padStart(3, "0")}`;
+  if (codes.includes(result)) throw new Error(`Recipe code ${result} already exists.`);
+  return result;
+}
+
+export function sanitizePdfFilename(code, title) {
+  const stem = String(title)
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
+    .replace(/\s+/g, "_")
+    .replace(/[^\p{L}\p{N}_.()-]/gu, "")
+    .replace(/^[._ ]+|[._ ]+$/g, "");
+  if (!stem) throw new Error("Recipe title does not produce a valid filename.");
+  return `${code} ${stem}.pdf`;
+}
+
+export function validateRecipeDraft(draft) {
+  const title = String(draft.title ?? "").trim();
+  const theme = Number(draft.theme);
+  const ingredients = String(draft.ingredients ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const instructions = String(draft.instructions ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (!title) throw new Error("Enter a recipe title.");
+  if (!Number.isInteger(theme) || theme < 1 || theme > 12) {
+    throw new Error("Choose a recipe theme.");
+  }
+  if (!ingredients.some((line) => !line.startsWith("## "))) {
+    throw new Error("Enter at least one ingredient.");
+  }
+  if (!instructions.length) throw new Error("Enter at least one preparation step.");
+  if (!["confirmed", "partial", "not-verified"].includes(draft.sourceStatus)) {
+    throw new Error("Choose a valid source-check status.");
+  }
+  if (draft.sourceAcknowledged !== true) {
+    throw new Error("Confirm that the source and review status have been checked.");
+  }
+  if (!draft.heroPhotoApproved && !draft.noHeroPhotoConfirmed) {
+    throw new Error("Confirm the featured photo or explicitly confirm that no photo is available.");
+  }
+  if (draft.heroPhotoApproved && draft.noHeroPhotoConfirmed) {
+    throw new Error("Choose either a confirmed featured photo or a confirmed missing photo, not both.");
+  }
+  if (draft.sourceUrl) {
+    let url;
+    try {
+      url = new URL(draft.sourceUrl);
+    } catch {
+      throw new Error("Source URL must be a valid HTTP or HTTPS URL.");
+    }
+    if (!["http:", "https:"].includes(url.protocol)) {
+      throw new Error("Source URL must use HTTP or HTTPS.");
+    }
+  }
+  if (draft.pdfUrl) {
+    let url;
+    try {
+      url = new URL(draft.pdfUrl);
+    } catch {
+      throw new Error("PDF link must be a valid HTTPS URL.");
+    }
+    if (url.protocol !== "https:") throw new Error("PDF link must use HTTPS.");
+  }
+  return {
+    ...draft,
+    title,
+    theme,
+    ingredients,
+    instructions,
+    keywords: normalizeKeywords([
+      String(draft.keywords ?? "").trim() ||
+        [title, ...ingredients.filter((line) => !line.startsWith("## "))].join(" "),
+    ]),
+  };
+}
+
+export function renderRecipeHtml(recipe, heroDataUrl) {
+  const escape = (value) =>
+    String(value ?? "").replace(/[&<>"']/g, (character) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    })[character]);
+  const metadata = [
+    THEMES[recipe.theme - 1],
+    recipe.servings && `Portionen: ${recipe.servings}`,
+    recipe.preparationTime && `Zubereitung: ${recipe.preparationTime}`,
+    recipe.totalTime && `Gesamtzeit: ${recipe.totalTime}`,
+    recipe.diet,
+  ].filter(Boolean);
+  const grouped = [];
+  let group = { title: "", items: [] };
+  for (const line of recipe.ingredients) {
+    if (line.startsWith("## ")) {
+      if (group.items.length) grouped.push(group);
+      group = { title: line.slice(3).trim(), items: [] };
+    } else {
+      group.items.push(line);
+    }
+  }
+  if (group.items.length) grouped.push(group);
+  const ingredients = grouped.map((item) => `
+    ${item.title ? `<h3>${escape(item.title)}</h3>` : ""}
+    <ul>${item.items.map((line) => `<li>${escape(line)}</li>`).join("")}</ul>
+  `).join("");
+  const photo = heroDataUrl
+    ? `<img class="hero-photo" src="${heroDataUrl}" alt="${escape(recipe.title)}">`
+    : `<p class="missing-photo">Kein Foto vorhanden (bewusst bestätigt).</p>`;
+  const sourceStatus = {
+    confirmed: "mit Vorlage abgeglichen",
+    partial: "teilweise bestätigt",
+    "not-verified": "noch nicht verifiziert",
+  }[recipe.sourceStatus];
+  return `<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><style>
+@page { size: A4; margin: 18mm 20mm; }
+* { box-sizing: border-box; }
+body { color: #242820; font: 11pt/1.48 Georgia, "Times New Roman", serif; }
+h1 { color: #315a3a; font: bold 28pt/1.12 Georgia, "Times New Roman", serif; margin: 0 0 12pt; }
+h2 { color: #315a3a; font: bold 16pt/1.2 Georgia, "Times New Roman", serif; margin: 20pt 0 8pt; break-after: avoid; }
+h3 { color: #315a3a; font: bold 12pt/1.2 Georgia, "Times New Roman", serif; margin: 12pt 0 4pt; break-after: avoid; }
+.hero-photo { display: block; width: 100%; max-height: 165mm; object-fit: contain; object-position: center; margin: 0 auto 5pt; break-inside: avoid; }
+.photo-credit, .source-note { color: #555; font-size: 9pt; }
+.metadata { color: #b55f26; font: bold 10pt/1.4 Arial, sans-serif; margin: 10pt 0; }
+p { margin: 5pt 0; }
+ul, ol { margin: 3pt 0 10pt; padding-left: 22pt; }
+li { margin: 2pt 0 5pt; padding-left: 2pt; break-inside: avoid; }
+ul li::marker, ol li::marker { color: #c76b2b; font-weight: bold; }
+.source-note { border-top: 1px solid #d5d8d0; margin-top: 20pt; padding-top: 8pt; break-inside: avoid; }
+.missing-photo { color: #666; font-style: italic; }
+</style></head><body>
+<h1>${escape(recipe.title)}</h1>
+${photo}
+<p class="photo-credit">Bildquelle: ${escape(recipe.imageCredit || "Bildquelle nicht angegeben")}</p>
+<p class="metadata">${metadata.map(escape).join(" · ")}</p>
+${recipe.description ? `<p>${escape(recipe.description)}</p>` : ""}
+<h2>Zutaten</h2>${ingredients}
+<h2>Zubereitung</h2>
+<ol>${recipe.instructions.map((line) => `<li>${escape(line)}</li>`).join("")}</ol>
+${recipe.tips ? `<h2>Tipp</h2><p>${escape(recipe.tips)}</p>` : ""}
+<p class="source-note">Quelle: ${escape(recipe.source || "nicht angegeben")}${recipe.sourceUrl ? ` · ${escape(recipe.sourceUrl)}` : ""}<br>
+Quellenprüfung: ${sourceStatus}.${recipe.sourceCheckNotes ? `<br>Prüfnotiz: ${escape(recipe.sourceCheckNotes)}` : ""}</p>
+</body></html>`;
+}
+
+export function supportedImageType(filename) {
+  return IMAGE_TYPES.get(extname(basename(filename)).toLowerCase()) ?? null;
+}

@@ -123,6 +123,7 @@ const RECIPES = DATA.recipes.map((r) => ({
   t: r.title,
   th: r.theme,
   r: r.onedriveId,
+  u: r.pdfUrl,
   k: r.keywords ?? "",
   d: r.documentType ?? "recipe",
   f: r.formatStatus ?? "standardized"
@@ -225,6 +226,7 @@ function matchingKeywords(rec, queryToks) {
   );
 }
 function pdfUrl(rec) {
+  if (typeof rec.u === "string" && /^https:\/\//i.test(rec.u)) return rec.u;
   return rec.r ? URL_PREFIX + rec.r + URL_SUFFIX : null;
 }
 function recordLabel(rec) {

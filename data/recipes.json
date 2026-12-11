@@ -1,5 +1,5 @@
 {
-  "_hinweis": "Rezeptdaten der Zutatensuche. code = eindeutige Nummer, title = Titel, theme = Themen-Nummer, onedriveId = optionale verifizierte OneDrive-ID, keywords = Suchbegriffe; documentType = recipe, collection oder reference; formatStatus = standardized oder original. Ein PDF-Link wird nur bei vorhandener onedriveId erzeugt.",
+  "_hinweis": "Rezeptdaten der Zutatensuche. code = eindeutige Nummer, title = Titel, theme = Themen-Nummer, onedriveId = optionale verifizierte OneDrive-ID, pdfUrl = optionaler direkter HTTPS-PDF-Link, keywords = Suchbegriffe; documentType = recipe, collection oder reference; formatStatus = standardized oder original. Ein PDF-Link wird nur bei vorhandenem onedriveId oder pdfUrl erzeugt.",
   "onedrive": {"urlPrefix": "https://onedrive.live.com/?cid=0918A0247C0B6D75&id=918A0247C0B6D75%21s", "urlSuffix": "&ithint=file%2Cpdf"},
   "themes": {
     "1": "Apéro & Snacks",

@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #242820;
+  background: #f7f8f5;
+}
+
+* { box-sizing: border-box; }
+body { max-width: 1180px; margin: 0 auto; padding: 24px; }
+header { border-bottom: 1px solid #d5d8d0; margin-bottom: 24px; padding-bottom: 16px; }
+h1, h2, h3 { color: #315a3a; }
+h1 { margin: 0; font: 700 2rem/1.2 Georgia, serif; }
+h2 { margin: 0 0 12px; }
+h3 { margin: 8px 0; }
+.eyebrow { color: #b55f26; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.notice { background: #fff6e8; border-left: 4px solid #c76b2b; margin: 18px 0 28px; padding: 14px 18px; }
+.auth-panel { background: #edf3e9; border: 1px solid #cbd6c5; border-radius: 6px; margin: 18px 0 28px; padding: 14px 18px; }
+.section-heading { align-items: center; display: flex; justify-content: space-between; }
+.jobs { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.job-card { background: white; border: 1px solid #d5d8d0; border-radius: 6px; cursor: pointer; padding: 12px; text-align: left; }
+.job-card strong, .job-card span { display: block; }
+.job-card span, .muted, footer { color: #62685e; font-size: .9rem; }
+#editor { background: white; border: 1px solid #d5d8d0; border-radius: 8px; margin: 30px 0; padding: 20px; }
+.columns { display: grid; gap: 24px; grid-template-columns: minmax(240px, .75fr) minmax(320px, 1.25fr); }
+.photo-panel img { display: block; max-width: 100%; max-height: 65vh; object-fit: contain; }
+form { display: grid; gap: 12px; }
+label { display: grid; gap: 4px; font-weight: 600; }
+input, select, textarea, button { font: inherit; }
+input, select, textarea { border: 1px solid #aeb5a8; border-radius: 4px; padding: 8px; width: 100%; }
+textarea { resize: vertical; }
+.two-fields { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+fieldset { border: 1px solid #d5d8d0; border-radius: 5px; display: grid; gap: 10px; }
+.check { align-items: start; display: flex; font-weight: 400; gap: 8px; }
+.check input { margin-top: 5px; width: auto; }
+.acknowledgement { background: #f4f7f1; padding: 10px; }
+.hero-preview { max-height: 220px; object-fit: contain; }
+button { background: #315a3a; border: 0; border-radius: 4px; color: white; cursor: pointer; font-weight: 700; padding: 10px 14px; }
+button.secondary { background: #e8ede5; color: #242820; }
+#form-message { min-height: 1.5em; overflow-wrap: anywhere; }
+footer { border-top: 1px solid #d5d8d0; margin-top: 36px; padding: 14px 0; }
+@media (max-width: 760px) {
+  body { padding: 14px; }
+  .columns { grid-template-columns: 1fr; }
+  .two-fields { grid-template-columns: 1fr; }
+}

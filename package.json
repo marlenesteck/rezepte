@@ -1,0 +1,16 @@
+{
+  "name": "rezepte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/App.jsx --jsx=transform --format=esm --outfile=app.js",
+    "recipe:intake": "node tools/recipe-intake/server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright": "1.66.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

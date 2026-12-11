@@ -32,7 +32,7 @@ E-Mail und Passwort. Diese Konten erscheinen im Dashboard unter **Auth users**.
 | Ändern | Wo |
 |--------|----|
 | Rezepte, Titel, Themen, Suchbegriffe (`keywords`), Zutaten-Chips | [`data/recipes.json`](data/recipes.json) |
-| Oberfläche und Logik (Suche, Filter, Sortierung, Bewertungen) | [`src/App.jsx`](src/App.jsx), danach neu übersetzen: `npx esbuild src/App.jsx --jsx=transform --format=esm --outfile=app.js` (erzeugt `app.js`) |
+| Oberfläche und Logik (Suche, Filter, Sortierung, Bewertungen) | [`src/App.jsx`](src/App.jsx), danach mit `npm run build` neu übersetzen (erzeugt `app.js`; einmalig `npm install`) |
 | Darstellung (Farben, Abstände, Handy-Layout) | [`styles.css`](styles.css) |
 | Supabase-Projekt-URL und öffentlicher Schlüssel | [`index.html`](index.html), `window.__RECIPE_SUPABASE_CONFIG` |
 | Datenbankschema und Zugriffsregeln (RLS) | [`supabase/setup.sql`](supabase/setup.sql); im Projekt angewendet als Migrationen `recipe_ratings_init` und `recipe_ratings_harden` |
@@ -125,6 +125,7 @@ In `data/recipes.json` steht pro Rezept, Sammlung oder Referenzdokument ein Eint
 | `title`      | Titel des Rezepts                                                          |
 | `theme`      | Themennummer (siehe `themes`)                                              |
 | `onedriveId` | Optionale ID des PDFs in OneDrive (nur bei verifiziertem Link)                 |
+| `pdfUrl` | Optionaler direkter HTTPS-Link zum PDF; hat Vorrang vor `onedriveId` |
 | `keywords`   | Suchbegriffe: kleingeschrieben, ohne Umlaute (`ae`, `oe`, `ue`), mit Leerzeichen getrennt |
 | `documentType` | `recipe`, `collection` oder `reference`                                    |
 | `formatStatus` | `standardized` oder `original`                                             |
@@ -150,6 +151,16 @@ Die Zutaten-Chips wurden um 28 häufige Begriffe erweitert; die Kategorie „Bac
 enthält passende zusätzliche Chips. Die Anwendung sucht weiterhin mit derselben Logik in
 Titeln und `keywords`. Die Regeln und Prüfpunkte für künftig erstellte Rezept-PDFs stehen in
 [docs/pdf-formatierungsregeln.md](docs/pdf-formatierungsregeln.md).
+
+## Lokaler Foto-Import
+
+Für den lokalen, Windows-/macOS-fähigen Foto-Import siehe
+[docs/recipe-intake.md](docs/recipe-intake.md). Die Anwendung überwacht einen Eingangsordner,
+liest Fotos lokal per OCR und erzeugt nach manueller Gegenprüfung ein strukturiertes PDF.
+Mit eingerichteter Microsoft-Graph-Anmeldung kann die Anwendung das PDF zu OneDrive laden und
+einen Freigabelink erzeugen; GitHub-CLI kann den Index als Pull Request einreichen. Details und
+die nötigen Zugriffseinstellungen stehen in der Dokumentation. Fotos werden nicht an einen
+OCR-Dienst gesendet.
 
 ## Sortierung und Typ-Filter
 
@@ -201,7 +212,7 @@ unverändert): `data/favicon.ico` (16/32/48 px), `data/icon-192.png` (192 × 192
 - Direkt in `app.js` ändern (funktioniert ohne Werkzeuge, nach dem Neuladen sichtbar), **oder**
 - in `src/App.jsx` (JSX, besser lesbar) ändern und danach übersetzen:
   ```bash
-  npx esbuild src/App.jsx --jsx=transform --format=esm --outfile=app.js
+  npm run build
   ```
   Achtung: Das überschreibt `app.js`. Nur eine der beiden Dateien bearbeiten.
 
