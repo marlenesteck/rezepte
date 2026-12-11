@@ -17,6 +17,9 @@ The intake tool supports two workflows:
 - Project dependencies and Playwright Chromium (`npm install` and
   `node .\node_modules\playwright\cli.js install chromium`).
 - The OneDrive Desktop sync client signed into the Microsoft account that owns the recipe folder.
+- PowerShell 7. Microsoft Graph authentication can fail with a listener error under Windows
+  PowerShell 5.1; install the official Microsoft package with
+  `winget install --id Microsoft.PowerShell --exact`.
 - The official `Microsoft.Graph.Authentication` PowerShell module. The setup script installs
   this module for the current Windows user; it does not install the full Graph SDK.
 

@@ -12,10 +12,12 @@ test("OneDrive sync reader only accepts files in its configured synced output fo
   const output = join(root, "Documents", "Recipes");
   const pdfPath = join(output, "01-001 Recipe.pdf");
   let resultPath;
+  let command;
   const client = new OneDriveSyncClient({
     oneDriveRoot: root,
     outputFolder: output,
-    spawnSyncImpl(_command, args) {
+    spawnSyncImpl(commandName, args) {
+      command = commandName;
       resultPath = args[args.indexOf("-ResultPath") + 1];
       writeFileSync(resultPath, "https://onedrive.example/private-item", "utf8");
       return { status: 0 };
@@ -24,6 +26,7 @@ test("OneDrive sync reader only accepts files in its configured synced output fo
   try {
     assert.equal(client.configured, true);
     assert.equal(await client.pdfUrl(pdfPath), "https://onedrive.example/private-item");
+    assert.equal(command, process.platform === "win32" ? "pwsh.exe" : "pwsh");
     await assert.rejects(() => client.pdfUrl(join(directory, "outside.pdf")), /inside the configured OneDrive output folder/);
     await assert.rejects(() => readFile(resultPath), { code: "ENOENT" });
   } finally {

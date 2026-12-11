@@ -37,7 +37,7 @@ export class OneDriveSyncClient {
       process.env.OneDriveCommercial ||
       "",
     outputFolder,
-    powershellPath = "powershell.exe",
+    powershellPath = process.platform === "win32" ? "pwsh.exe" : "pwsh",
     spawnSyncImpl = spawnSync,
   }) {
     this.oneDriveRoot = oneDriveRoot;

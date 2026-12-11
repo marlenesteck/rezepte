@@ -7,6 +7,10 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $repoRoot
 
+if (-not (Get-Command "pwsh.exe" -ErrorAction SilentlyContinue)) {
+  throw "PowerShell 7 is required for Microsoft Graph authentication. Install it with: winget install --id Microsoft.PowerShell --exact"
+}
+
 $oneDriveRoot = $env:OneDrive
 if ([string]::IsNullOrWhiteSpace($oneDriveRoot)) { $oneDriveRoot = $env:OneDriveConsumer }
 if ([string]::IsNullOrWhiteSpace($oneDriveRoot)) { $oneDriveRoot = $env:OneDriveCommercial }
