@@ -3,8 +3,8 @@
 Updated: 2026-12-11
 
 Use this document to continue the recipe-photo intake work in a new VS Code session. The
-automatic import now uses the local OneDrive sync folder; the remaining work is setup and a
-real end-to-end test on Mum's Windows laptop.
+`06-023` batch has been published from this Windows laptop. A separate fresh-photo smoke test
+and validation of the browser-to-terminal launch remain.
 
 ## Goal
 
@@ -57,42 +57,32 @@ requires OneDrive permission. Supabase remains ratings-only and is not modified.
 
 - The new manual OneDrive URL prompt validates HTTPS OneDrive/SharePoint hosts and the configured
   sync-folder path.
-- `npm.cmd test`: 22 passed, 1 skipped because Tesseract is not installed in this environment.
-- The PowerShell setup/processing scripts parse successfully, and `git diff --check` passes.
+- The latest focused batch tests pass (2 passed), including a regression check that index updates
+  preserve the existing compact recipe-entry format.
+- An earlier full `npm.cmd test` run passed 22 tests and skipped 1 because Tesseract was not
+  installed.
 - Microsoft Graph device-code authentication repeatedly exceeded its 120-second timeout, and
   WAM authentication failed because the terminal process had no window handle. The workflow now
   avoids both authentication paths and asks for the private OneDrive file URL after sync.
-  OneDrive sync confirmation, recipe publication, and a fresh-photo end-to-end run are still pending.
+- Batch `06-023` was published by commit `068a64d1`; formatting cleanup was pushed in `68da814`.
+  The live site shows its OneDrive link. The photo was removed after the successful push.
 
 ## Current batch
 
-- Batch `06-023` is still `pdf-ready`; its PDF exists in the configured OneDrive folder and its
-  snapshotted input photo is still present.
-- The recipe is not in `data/recipes.json`; no recipe-index commit or push was created.
-- Resume this batch first. Do not add a new photo before it finishes, or it may join the pending batch.
-- After OneDrive finishes syncing the PDF, open it online and copy its browser URL for the terminal
-  prompt. The batch will then publish the index and remove the snapshotted photo after a successful
-  push.
+- Batch `06-023` (`Lachs mit Birnen und Meerrettich`) is complete and its entry is in
+  `data/recipes.json`. The private OneDrive browser URL was copied from the file opened in the
+  folder listing; OneDrive search did not return it.
+- The folder listing showed `06-020` followed by `06-023`. The index already contains `06-021`
+  (`Olivenöl-Tomaten-Jus mit Crevetten`) and `06-022` (`Seeteufel Elmar`), so `06-023` is the
+  correct next recipe code. Do not renumber it.
+- The batch photo was deleted after the GitHub push. Do not resume this completed batch.
 
-## Next steps on Mum's Windows laptop
+## Next steps
 
-1. Pull the latest `main` into the repository clone that will handle photo intake. Check that
-   it is on `main` with a clean working tree.
-2. Install Node.js 20+, Git, and Tesseract with German and English language data (`deu`, `eng`).
-   In the repository run `npm install` and `node .\node_modules\playwright\cli.js install chromium`.
-3. Ensure Git commit identity is configured (`user.name`, `user.email`) and Git credentials can
-   push to `origin/main`.
-4. Run `powershell -ExecutionPolicy Bypass -File .\tools\recipe-intake\Configure-RecipeIntake.ps1 -UseDefaults`
-   for the standard OneDrive-synced input/output locations, or choose folders inside the OneDrive
-   sync root interactively. The script requires no Graph or Azure setup.
-5. Run `powershell -ExecutionPolicy Bypass -File .\tools\recipe-intake\Install-RecipeIntakeProtocol.ps1`.
-   This is per Windows user and does not require administrator access.
-6. Resume the existing `06-023` batch by clicking **Neues Rezept aus Fotos erstellen** from the
-   live site on this Windows laptop. Do not add more photos yet.
-7. Wait for OneDrive sync, open the PDF online, and paste its private browser URL into the terminal
-   prompt. Verify the index push and live site update; the batch removes the photo only after the
-   push succeeds.
-8. Once `06-023` finishes, run the fresh-photo test, then repeat with two or three photos.
+1. When a different recipe photo is ready, run a fresh-photo end-to-end smoke test. Confirm the
+   generated PDF, private OneDrive URL, GitHub push, live site entry, and post-push photo cleanup.
+2. Separately validate that clicking **Neues Rezept aus Fotos erstellen** from the live site opens
+   the visible terminal prompt correctly; the earlier VS Code browser attempt did not reliably do so.
 
 Full setup instructions are in [recipe-intake.md](./recipe-intake.md). The processor and
 Windows scripts are in `tools/recipe-intake/`.
@@ -108,6 +98,5 @@ Windows scripts are in `tools/recipe-intake/`.
   permission to the OneDrive file/folder.
 - A failed Git push leaves the batch state and photos for retry. The local `main` branch must
   be reconciled manually if it is behind or conflicts with `origin/main`.
-- The Windows scripts could not be executed or syntax-validated on the macOS development
-  machine. Treat the first run on Mum's laptop as an installation test, not yet as production
-  readiness.
+- The recipe is marked as partially verified: only its title was confirmed from the photo;
+  ingredients and instructions were omitted because OCR was unreliable.
