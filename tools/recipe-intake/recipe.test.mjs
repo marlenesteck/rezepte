@@ -28,10 +28,19 @@ test("recipe numbering advances independently within each theme", () => {
   assert.throws(() => nextRecipeCode(recipes, 13), /between 0 and 12/);
 });
 
-test("theme inference picks a clear category and uses theme 00 when uncertain", () => {
+test("theme inference scores Apéro snacks vs fish mains using the title", () => {
   assert.equal(inferTheme("Brioche mit Rührei und Lachsrogen"), 1);
+  assert.equal(inferTheme({ title: "Brioche mit Lachsrogen", body: "Apéro für 8 Personen" }), 1);
   assert.equal(inferTheme("Lachsfilet mit Gemüse"), 6);
+  assert.equal(inferTheme({ title: "Lachs mit Birnen und Meerrettich", body: "Zutaten\nBrioche optional" }), 6);
+  assert.equal(inferTheme({ title: "Lachsfilet", body: "mit Brioche und Toast als Beilage" }), 6);
   assert.equal(inferTheme("Ein Gericht"), 0);
+  assert.equal(inferTheme(""), 0);
+});
+
+test("theme zero label is German", async () => {
+  const { THEMES } = await import("./recipe.mjs");
+  assert.equal(THEMES[0], "Unklar – bitte prüfen");
 });
 
 test("recipe title inference ignores OCR noise and numbered preparation steps", () => {

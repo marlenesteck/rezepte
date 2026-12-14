@@ -1,7 +1,15 @@
 $ErrorActionPreference = "Stop"
 
 $runner = (Resolve-Path (Join-Path $PSScriptRoot "Process-RecipeIntake.ps1")).Path
-$powerShell = Join-Path $PSHOME "powershell.exe"
+$systemPowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+if (Test-Path $systemPowerShell) {
+  $powerShell = $systemPowerShell
+} elseif (Test-Path (Join-Path $PSHOME "powershell.exe")) {
+  $powerShell = Join-Path $PSHOME "powershell.exe"
+} else {
+  throw "powershell.exe wurde nicht gefunden. Windows PowerShell 5.1 wird für den URL-Handler benötigt."
+}
+
 $protocolPath = "HKCU:\Software\Classes\rezepte-intake"
 $commandPath = Join-Path $protocolPath "shell\open\command"
 $command = "`"$powerShell`" -NoProfile -ExecutionPolicy Bypass -File `"$runner`" `"%1`""
@@ -12,5 +20,5 @@ New-ItemProperty -Path $protocolPath -Name "URL Protocol" -Value "" -PropertyTyp
 New-Item -Path $commandPath -Force | Out-Null
 Set-Item -Path $commandPath -Value $command
 
-Write-Host "Installed the rezepte-intake:// URL handler for this Windows user."
-Write-Host "Next run Configure-RecipeIntake.ps1 once, then use the button on the live recipe site."
+Write-Host "URL-Handler rezepte-intake:// für dieses Windows-Konto installiert."
+Write-Host "Als Nächstes Configure-RecipeIntake.ps1 ausführen (falls noch nicht geschehen)."

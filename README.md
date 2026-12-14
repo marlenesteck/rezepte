@@ -46,11 +46,11 @@ iPad oder Handy ist dafür kein laufender Windows-Laptop und kein lokaler Server
 Rezeptindex und die Such-Tags in `data/recipes.json` sind öffentlich einsehbar; die PDFs
 liegen weiterhin in OneDrive und benötigen dort die passenden Zugriffsrechte.
 
-Die statische Seite kann nicht auf lokale OneDrive-Ordner zugreifen oder PowerShell-Skripte
-starten. Neue Rezeptdaten müssen daher am PC in den Index übernommen und anschliessend ins
-GitHub-Pages-Repository veröffentlicht werden. Der frühere lokale Importprozess liegt im
-ignorierten Archivordner innerhalb dieses Repositorys. Ein lokaler Webserver ist für den
-Betrieb nicht erforderlich.
+Die statische Seite selbst liest keine lokalen Ordner. Auf dem eingerichteten Windows-Laptop
+startet der Button «Neues Rezept aus Fotos erstellen» über den Protokoll-Handler
+`rezepte-intake://` die lokale Verarbeitung (siehe Foto-Import unten). Ohne diesen Laptop
+müssen neue Rezeptdaten manuell in `data/recipes.json` und per Push auf `main` erscheinen.
+Ein lokaler Webserver ist für den normalen Betrieb der Live-Seite nicht erforderlich.
 
 ## Bewertungen und geräteübergreifende Synchronisierung
 
@@ -155,11 +155,12 @@ Titeln und `keywords`. Die Regeln und Prüfpunkte für künftig erstellte Rezept
 ## Lokaler Foto-Import
 
 Für den Foto-Import auf dem Windows-Laptop und den lokalen Review-Import siehe
-[docs/recipe-intake.md](docs/recipe-intake.md). Auf dem konfigurierten Windows-Laptop kann ein
-Website-Button Fotos lokal per OCR verarbeiten, ein strukturiertes PDF direkt im OneDrive-
-Sync-Ordner speichern und den Rezeptindex nach GitHub veröffentlichen. Ein zusätzlicher Graph-
-Upload des PDFs ist nicht nötig. Der lokale Review-Import bleibt für manuelle OCR-Korrekturen
-verfügbar. Fotos werden nicht an einen OCR-Dienst gesendet.
+[docs/recipe-intake.md](docs/recipe-intake.md). Auf dem konfigurierten Windows-Laptop startet der
+Button «Neues Rezept aus Fotos erstellen» ein deutsches Terminal: lokale OCR (PaddleOCR, danach
+Windows-OCR/Tesseract), PDF im OneDrive-Sync-Ordner, privater Link per einmaliger Microsoft-
+Anmeldung (Graph-Refresh-Token unter `%APPDATA%\Rezepte`), Update von `data/recipes.json` und
+Push nach `main`. Fotos bleiben lokal. Supabase (nur Bewertungen) wird nicht geändert. Einrichtung
+mit `tools/recipe-intake/Setup-RecipeIntake.ps1`.
 
 ## Sortierung und Typ-Filter
 

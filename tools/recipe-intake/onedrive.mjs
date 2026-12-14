@@ -1,10 +1,19 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
 
 const authRoot = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 const graphRoot = "https://graph.microsoft.com/v1.0";
+const defaultTokenPath = () => {
+  if (process.env.REZEPTE_GRAPH_TOKEN_PATH) return process.env.REZEPTE_GRAPH_TOKEN_PATH;
+  if (process.platform === "win32" && process.env.APPDATA) {
+    return resolve(process.env.APPDATA, "Rezepte", "graph-token.json");
+  }
+  return resolve(homedir(), ".rezepte", "graph-token.json");
+};
 
-function encodeDrivePath(path) {
+export function encodeDrivePath(path) {
   const segments = String(path || "").replaceAll("\\", "/").split("/").filter(Boolean);
   if (segments.some((segment) => segment === "." || segment === "..")) {
     throw new Error("OneDrive folder path cannot contain '.' or '..' segments.");
@@ -12,14 +21,66 @@ function encodeDrivePath(path) {
   return segments.map(encodeURIComponent).join("/");
 }
 
+export function isWithinRoot(root, path) {
+  const resolvedRoot = resolve(root);
+  const resolvedPath = resolve(path);
+  const pathFromRoot = relative(resolvedRoot, resolvedPath);
+  return pathFromRoot === "" ||
+    (pathFromRoot !== ".." &&
+      !pathFromRoot.startsWith(`..${sep}`) &&
+      !isAbsolute(pathFromRoot));
+}
+
+export function relativeDrivePath(oneDriveRoot, absolutePath) {
+  if (!isWithinRoot(oneDriveRoot, absolutePath)) {
+    throw new Error("The path must be inside the OneDrive sync root.");
+  }
+  return relative(resolve(oneDriveRoot), resolve(absolutePath)).replaceAll("\\", "/");
+}
+
+export async function loadGraphToken(tokenPath = defaultTokenPath()) {
+  try {
+    const data = JSON.parse(await readFile(tokenPath, "utf8"));
+    if (!data?.refresh_token || !data?.client_id) return null;
+    return data;
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+export async function saveGraphToken(token, tokenPath = defaultTokenPath()) {
+  await mkdir(dirname(tokenPath), { recursive: true });
+  const payload = {
+    client_id: token.client_id,
+    refresh_token: token.refresh_token,
+    access_token: token.access_token || "",
+    expires_at: token.expires_at || 0,
+    saved_at: new Date().toISOString(),
+  };
+  await writeFile(tokenPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  return tokenPath;
+}
+
 export class OneDriveClient {
-  constructor({ clientId, folder = "", linkScope = "", fetchImpl = fetch }) {
+  constructor({
+    clientId,
+    folder = "",
+    linkScope = "",
+    fetchImpl = fetch,
+    refreshToken = "",
+    tokenPath = "",
+    onTokenUpdate = null,
+  }) {
     this.clientId = clientId;
     this.folder = folder;
     this.linkScope = linkScope;
     this.fetch = fetchImpl;
     this.accessToken = "";
     this.expiresAt = 0;
+    this.refreshToken = refreshToken || "";
+    this.tokenPath = tokenPath || defaultTokenPath();
+    this.onTokenUpdate = onTokenUpdate;
     this.device = null;
     this.loginPromise = null;
     this.loginError = "";
@@ -31,6 +92,27 @@ export class OneDriveClient {
       ["anonymous", "organization", "private"].includes(this.linkScope) &&
       encodeDrivePath(this.folder) !== undefined
     );
+  }
+
+  applyTokenResponse(data) {
+    if (!data?.access_token) {
+      throw new Error("Microsoft sign-in did not return an access token.");
+    }
+    this.accessToken = data.access_token;
+    this.expiresAt = Date.now() + Number(data.expires_in || 3600) * 1000;
+    if (data.refresh_token) this.refreshToken = data.refresh_token;
+  }
+
+  async persistTokens() {
+    if (!this.refreshToken || !this.clientId) return;
+    const payload = {
+      client_id: this.clientId,
+      refresh_token: this.refreshToken,
+      access_token: this.accessToken,
+      expires_at: this.expiresAt,
+    };
+    await saveGraphToken(payload, this.tokenPath);
+    if (this.onTokenUpdate) await this.onTokenUpdate(payload);
   }
 
   async startLogin() {
@@ -59,6 +141,23 @@ export class OneDriveClient {
     return this.deviceInfo();
   }
 
+  /** Interactive device-code login that waits until complete and stores the refresh token. */
+  async loginAndStore({ openBrowser = null, log = console.log } = {}) {
+    const device = await this.startLogin();
+    log(`Microsoft-Anmeldung: Code ${device.userCode}`);
+    log(`Seite öffnen: ${device.verificationUri}`);
+    if (typeof openBrowser === "function") {
+      try {
+        await openBrowser(device.verificationUri);
+      } catch {
+        // Browser open is best-effort during setup.
+      }
+    }
+    await this.loginPromise;
+    await this.persistTokens();
+    return { status: "authorized", tokenPath: this.tokenPath };
+  }
+
   deviceInfo() {
     return {
       userCode: this.device?.user_code || "",
@@ -71,6 +170,7 @@ export class OneDriveClient {
     if (this.accessToken && Date.now() < this.expiresAt - 30_000) return { status: "authorized" };
     if (this.loginError) return { status: "error", error: this.loginError };
     if (this.loginPromise) return { status: "pending", ...this.deviceInfo() };
+    if (this.refreshToken) return { status: "refreshable" };
     return { status: "signed-out" };
   }
 
@@ -90,8 +190,7 @@ export class OneDriveClient {
       });
       const data = await response.json();
       if (response.ok && data.access_token) {
-        this.accessToken = data.access_token;
-        this.expiresAt = Date.now() + Number(data.expires_in || 3600) * 1000;
+        this.applyTokenResponse(data);
         this.loginPromise = null;
         this.device = null;
         return;
@@ -106,10 +205,38 @@ export class OneDriveClient {
     throw new Error("Microsoft sign-in code expired. Start sign-in again.");
   }
 
+  async refreshAccessToken() {
+    if (!this.refreshToken) {
+      throw new Error("Kein gespeichertes Microsoft-Konto. Bitte Configure-RecipeIntake.ps1 erneut ausführen und anmelden.");
+    }
+    const response = await this.fetch(`${authRoot}/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: this.clientId,
+        refresh_token: this.refreshToken,
+        scope: "Files.ReadWrite User.Read offline_access",
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(
+        `Microsoft-Anmeldung abgelaufen (${data.error_description || data.error}). Bitte Configure-RecipeIntake.ps1 erneut ausführen.`,
+      );
+    }
+    this.applyTokenResponse(data);
+    await this.persistTokens();
+  }
+
   async token() {
     if (this.accessToken && Date.now() < this.expiresAt - 30_000) return this.accessToken;
     if (this.loginPromise) await this.loginPromise;
     if (this.accessToken && Date.now() < this.expiresAt - 30_000) return this.accessToken;
+    if (this.refreshToken) {
+      await this.refreshAccessToken();
+      return this.accessToken;
+    }
     throw new Error("Sign in to OneDrive before uploading the PDF.");
   }
 
@@ -133,7 +260,6 @@ export class OneDriveClient {
     const encoded = this.encodedFilePath(fileName);
     const existing = await this.getItemByPath(fileName);
     if (existing) throw new Error(`OneDrive already contains '${fileName}'; refusing to overwrite it.`);
-    const { readFile } = await import("node:fs/promises");
     const contents = await readFile(pdfPath);
     return this.graphRequest(`/me/drive/root:/${encoded}:/content`, {
       method: "PUT",
@@ -148,8 +274,8 @@ export class OneDriveClient {
     return encoded;
   }
 
-  async getItemByPath(fileName) {
-    const encoded = this.encodedFilePath(fileName);
+  async getItemByAbsoluteDrivePath(driveRelativePath) {
+    const encoded = encodeDrivePath(driveRelativePath);
     const response = await this.fetch(`${graphRoot}/me/drive/root:/${encoded}`, {
       headers: { Authorization: `Bearer ${await this.token()}` },
     });
@@ -159,6 +285,10 @@ export class OneDriveClient {
       throw new Error(`Could not check the OneDrive destination: ${error.error?.message || response.statusText}`);
     }
     return response.json();
+  }
+
+  async getItemByPath(fileName) {
+    return this.getItemByAbsoluteDrivePath([this.folder, fileName].filter(Boolean).join("/"));
   }
 
   async matchesLocalFile(filePath, item) {
@@ -211,5 +341,125 @@ export class OneDriveClient {
       throw new Error("The private OneDrive URL must use HTTPS.");
     }
     return url.href;
+  }
+}
+
+/**
+ * Resolves a private webUrl for a PDF written into the local OneDrive sync folder
+ * by polling Microsoft Graph until the synced item appears.
+ */
+export class OneDriveSyncUrlResolver {
+  constructor({
+    client,
+    oneDriveRoot,
+    outputFolder,
+    pollIntervalMs = 3000,
+    timeoutMs = 5 * 60 * 1000,
+    allowUrlPaste = process.env.REZEPTE_ALLOW_URL_PASTE === "1",
+    pasteFallback = null,
+  }) {
+    this.client = client;
+    this.oneDriveRoot = oneDriveRoot ? resolve(oneDriveRoot) : "";
+    this.outputFolder = outputFolder ? resolve(outputFolder) : "";
+    this.pollIntervalMs = pollIntervalMs;
+    this.timeoutMs = timeoutMs;
+    this.allowUrlPaste = allowUrlPaste;
+    this.pasteFallback = pasteFallback;
+    this.configured = Boolean(
+      this.client?.clientId &&
+      this.client.refreshToken &&
+      this.oneDriveRoot &&
+      this.outputFolder &&
+      isWithinRoot(this.oneDriveRoot, this.outputFolder)
+    );
+  }
+
+  static async fromEnvironment(options = {}) {
+    const tokenPath = options.tokenPath || defaultTokenPath();
+    const stored = await loadGraphToken(tokenPath);
+    const clientId = options.clientId || process.env.REZEPTE_GRAPH_CLIENT_ID || stored?.client_id || "";
+    const oneDriveRoot = options.oneDriveRoot ||
+      process.env.REZEPTE_ONEDRIVE_ROOT ||
+      process.env.OneDrive ||
+      process.env.OneDriveConsumer ||
+      process.env.OneDriveCommercial ||
+      "";
+    const outputFolder = options.outputFolder || process.env.REZEPTE_PDF_OUTPUT || "";
+    const folder = outputFolder && oneDriveRoot && isWithinRoot(oneDriveRoot, outputFolder)
+      ? relativeDrivePath(oneDriveRoot, outputFolder)
+      : (process.env.REZEPTE_ONEDRIVE_FOLDER || "");
+    const client = new OneDriveClient({
+      clientId,
+      folder,
+      linkScope: "private",
+      refreshToken: stored?.refresh_token || "",
+      tokenPath,
+      fetchImpl: options.fetchImpl || fetch,
+    });
+    if (stored?.access_token && stored?.expires_at) {
+      client.accessToken = stored.access_token;
+      client.expiresAt = Number(stored.expires_at) || 0;
+    }
+    return new OneDriveSyncUrlResolver({
+      client,
+      oneDriveRoot,
+      outputFolder,
+      pollIntervalMs: options.pollIntervalMs,
+      timeoutMs: options.timeoutMs,
+      allowUrlPaste: options.allowUrlPaste,
+      pasteFallback: options.pasteFallback,
+    });
+  }
+
+  async pdfUrl(localFile) {
+    if (!this.configured) {
+      throw new Error(
+        "OneDrive Graph ist nicht eingerichtet. Bitte tools\\recipe-intake\\Configure-RecipeIntake.ps1 ausführen und Microsoft anmelden.",
+      );
+    }
+    if (!isWithinRoot(this.outputFolder, localFile)) {
+      throw new Error("The PDF must be saved inside the configured OneDrive output folder.");
+    }
+    const file = resolve(localFile);
+    let details;
+    try {
+      details = await stat(file);
+    } catch (error) {
+      if (error.code === "ENOENT") throw new Error(`The generated PDF does not exist: ${file}`);
+      throw error;
+    }
+    if (!details.isFile()) throw new Error(`The generated PDF is not a file: ${file}`);
+
+    const drivePath = relativeDrivePath(this.oneDriveRoot, file);
+    const deadline = Date.now() + this.timeoutMs;
+    let lastError = "";
+    while (Date.now() < deadline) {
+      try {
+        const item = await this.client.getItemByAbsoluteDrivePath(drivePath);
+        if (item?.webUrl && Number(item.size) === details.size) {
+          return this.client.requirePrivateWebUrl(item.webUrl);
+        }
+        if (item?.webUrl) {
+          // Size may still be catching up; accept matching path after first sighting if size is close.
+          const localStat = await stat(file);
+          if (Number(item.size) === localStat.size) {
+            return this.client.requirePrivateWebUrl(item.webUrl);
+          }
+        }
+        lastError = item ? "Datei gefunden, Sync noch nicht abgeschlossen." : "Datei in OneDrive noch nicht sichtbar.";
+      } catch (error) {
+        lastError = error.message;
+      }
+      await new Promise((resolve) => setTimeout(resolve, this.pollIntervalMs));
+    }
+
+    if (this.allowUrlPaste && this.pasteFallback) {
+      console.log(`Graph-Lookup fehlgeschlagen (${lastError}). Notfall: URL manuell einfügen.`);
+      return this.pasteFallback.pdfUrl(localFile);
+    }
+    throw new Error(
+      `OneDrive-URL konnte nicht automatisch ermittelt werden (${lastError}). ` +
+      "Anmeldung mit Configure-RecipeIntake.ps1 prüfen oder REZEPTE_ALLOW_URL_PASTE=1 setzen.",
+    );
   }
 }

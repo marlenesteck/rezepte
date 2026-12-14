@@ -4,39 +4,50 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 function Wait-ToClose {
-  Read-Host "Press Enter to close this window"
+  Read-Host "Enter drücken, um dieses Fenster zu schliessen"
 }
 
 try {
   if ($Uri -notmatch "^rezepte-intake://process/?$") {
-    throw "Unsupported recipe intake request."
+    throw "Ungültige Anfrage für die Rezeptverarbeitung."
   }
 
   $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
   Set-Location $repoRoot
   $settingsPath = Join-Path $env:APPDATA "Rezepte\recipe-intake-settings.ps1"
   if (-not (Test-Path $settingsPath)) {
-    throw "Recipe intake is not configured. Run tools\recipe-intake\Configure-RecipeIntake.ps1 first."
+    throw "Rezeptverarbeitung ist nicht eingerichtet. Bitte tools\recipe-intake\Configure-RecipeIntake.ps1 ausführen."
   }
   . $settingsPath
 
   $node = Get-Command "node.exe" -ErrorAction SilentlyContinue
   if (-not $node) { $node = Get-Command "node" -ErrorAction SilentlyContinue }
-  if (-not $node) { throw "Node.js 20 or newer is required. Install Node.js, then reopen the browser." }
+  if (-not $node) { throw "Node.js 20 oder neuer ist nötig. Node installieren, dann den Browser neu öffnen." }
   $nodeVersion = (& $node.Source --version).Trim()
   $parsedVersion = [version]($nodeVersion -replace "^v", "")
-  if ($parsedVersion.Major -lt 20) { throw "Node.js 20 or newer is required; found $nodeVersion." }
+  if ($parsedVersion.Major -lt 20) { throw "Node.js 20 oder neuer ist nötig; gefunden: $nodeVersion." }
   if (-not (Test-Path (Join-Path $repoRoot "node_modules\playwright\package.json"))) {
-    throw "Project dependencies are missing. Run npm install in the repository first."
+    throw "Projektabhängigkeiten fehlen. Im Repository «npm install» ausführen."
+  }
+  if (-not (Test-Path (Join-Path $repoRoot "node_modules\ppu-paddle-ocr\package.json"))) {
+    throw "PaddleOCR fehlt. Im Repository «npm install» ausführen."
   }
 
-  $tesseract = Get-Command $env:TESSERACT_CMD -ErrorAction SilentlyContinue
-  if (-not $tesseract) { throw "Tesseract OCR was not found. Check TESSERACT_CMD in the setup settings." }
+  $tokenPath = $env:REZEPTE_GRAPH_TOKEN_PATH
+  if (-not $tokenPath) { $tokenPath = Join-Path $env:APPDATA "Rezepte\graph-token.json" }
+  if (-not (Test-Path $tokenPath)) {
+    throw "Microsoft-Anmeldung fehlt. Configure-RecipeIntake.ps1 ausführen und anmelden."
+  }
+  if (-not $env:REZEPTE_GRAPH_CLIENT_ID) {
+    throw "REZEPTE_GRAPH_CLIENT_ID fehlt. Configure-RecipeIntake.ps1 erneut ausführen."
+  }
+
   $oneDriveRoot = $env:REZEPTE_ONEDRIVE_ROOT
   if (-not $oneDriveRoot -or -not $env:REZEPTE_PDF_OUTPUT) {
-    throw "OneDrive sync settings are missing. Run Configure-RecipeIntake.ps1 again."
+    throw "OneDrive-Einstellungen fehlen. Configure-RecipeIntake.ps1 erneut ausführen."
   }
   $oneDriveRoot = [System.IO.Path]::GetFullPath($oneDriveRoot)
   $outputFolder = [System.IO.Path]::GetFullPath($env:REZEPTE_PDF_OUTPUT)
@@ -44,23 +55,25 @@ try {
   if ((-not $outputFolder.Equals($oneDriveRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
        -not $outputFolder.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) -or
       $env:REZEPTE_GITHUB_PUBLISH -ne "1") {
-    throw "OneDrive sync output and direct GitHub publication settings are incomplete. Run Configure-RecipeIntake.ps1 again."
+    throw "OneDrive-Ausgabe oder GitHub-Veröffentlichung unvollständig. Configure-RecipeIntake.ps1 erneut ausführen."
   }
 
-  Write-Host "Starting automatic recipe processing from $env:REZEPTE_INBOX"
+  Write-Host "Starte automatische Rezeptverarbeitung"
+  Write-Host "Eingangsordner: $env:REZEPTE_INBOX"
+  Write-Host ""
   & $node.Source (Join-Path $repoRoot "tools\recipe-intake\batch.mjs")
   $batchExitCode = $LASTEXITCODE
   if ($batchExitCode -ne 0) {
-    Write-Host "Recipe processing reported an error. Read the details above before retrying." -ForegroundColor Red
+    Write-Host "Die Verarbeitung ist fehlgeschlagen. Details oben lesen, dann erneut versuchen." -ForegroundColor Red
     Wait-ToClose
     exit $batchExitCode
   }
-  Write-Host "Recipe processing finished."
+  Write-Host "Verarbeitung abgeschlossen."
   Wait-ToClose
   exit 0
 } catch {
-  Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
-  Write-Host "Read the batch status above before retrying or changing the input photos."
+  Write-Host "FEHLER: $($_.Exception.Message)" -ForegroundColor Red
+  Write-Host "Batch-Status oben prüfen, bevor Fotos geändert oder erneut gestartet wird."
   Wait-ToClose
   exit 1
 }

@@ -13,66 +13,75 @@ The intake tool supports two workflows:
 
 - Node.js 20 or newer, Git, and an up-to-date clone of this repository on branch `main`.
 - A clean Git working tree and Git authentication that can push to `origin/main`.
-- Tesseract OCR with German and English data (`deu` and `eng`).
-- Project dependencies and Playwright Chromium (`npm install` and
-  `node .\node_modules\playwright\cli.js install chromium`).
+- Project dependencies including PaddleOCR (`npm install`) and Playwright Chromium
+  (`node .\node_modules\playwright\cli.js install chromium`).
 - The OneDrive Desktop sync client signed into the Microsoft account that owns the recipe folder.
-- No Azure app registration, Microsoft Graph module, or separate upload tool is required.
+- A Microsoft Graph **public client** app registration (personal Microsoft accounts) whose
+  Client ID is entered during Configure. Scopes used: `Files.ReadWrite`, `User.Read`,
+  `offline_access`. The refresh token is stored only under `%APPDATA%\Rezepte\` (never in Git).
+- Optional: Tesseract as last-resort OCR fallback; Windows built-in OCR is used before Tesseract
+  when PaddleOCR fails.
 
 ### One-time setup on Mum's laptop
 
+Preferred one-shot:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\recipe-intake\Setup-RecipeIntake.ps1 -UseDefaults -GraphClientId "<your-app-client-id>"
+```
+
+Or step by step:
+
 1. Update the repository clone to the latest `main` and verify `git status` is clean.
-2. Run `powershell -ExecutionPolicy Bypass -File .\tools\recipe-intake\Configure-RecipeIntake.ps1 -UseDefaults`
-   for the standard OneDrive folders, or omit `-UseDefaults` to choose paths interactively.
-   The defaults use `Dokumente\05 Reisen, Camping & Freizeit\Rezepte, Weine & Restaurants\01 Rezepte\Incoming`
-   for photos and the parent `01 Rezepte` folder for generated PDFs. Keep the PDF output inside
-   the OneDrive sync root. Configuration is stored under `%APPDATA%\Rezepte`; it is not
-   committed to Git.
-3. Run `powershell -ExecutionPolicy Bypass -File .\tools\recipe-intake\Install-RecipeIntakeProtocol.ps1`
-   once. It registers the per-user `rezepte-intake://` handler; no administrator access is
-   required.
-4. Confirm Windows Git authentication works by running `git push origin main` from the
-   repository. The batch flow commits and pushes only `data/recipes.json` directly to `main`.
-5. Open the live recipe page in a Windows browser. Add one or more JPG, PNG, or WEBP photos to
-   the configured input folder, then click **Neues Rezept aus Fotos erstellen**.
+2. Run `npm install` and install Playwright Chromium (Setup does this automatically).
+3. Run `Install-RecipeIntakeProtocol.ps1` once (registers `rezepte-intake://`).
+4. Run `Configure-RecipeIntake.ps1` (with `-UseDefaults` for the standard OneDrive folders).
+   Enter the Graph Client ID and complete the **one-time Microsoft device login** in the browser.
+   Settings and `graph-token.json` live under `%APPDATA%\Rezepte` and are not committed.
+5. Confirm `git push origin main` works from the repository.
+6. Open the live recipe page in a Windows browser. Add photos to the Incoming folder (JPG, PNG,
+   WEBP, HEIC, HEIF), then click **Neues Rezept aus Fotos erstellen**.
 
-Windows may ask permission to open the external application. The PDF is created directly in the
-configured OneDrive-synced output folder. Wait for OneDrive to finish syncing it, open the file
-online in OneDrive, and paste the browser address into the terminal prompt. Copy the file URL
-from the address bar; do not create or paste a sharing link. The prompt accepts HTTPS OneDrive
-and SharePoint URLs only. This avoids Graph sign-in, device codes, app registrations, and uploads.
+Windows may ask permission to open the external application. The terminal speaks **German**,
+runs OCR (PaddleOCR, then Windows OCR, then Tesseract), writes the PDF into the OneDrive sync
+folder, waits until Graph can see the synced file, stores the private `webUrl`, updates
+`data/recipes.json`, and pushes `main`. No URL paste in the happy path.
 
-The recipe title, tags, and private file URL are then added to `data/recipes.json`, and the index
-commit is pushed to `main`. Input photos are removed only after the URL is provided and the GitHub
-push succeeds. The static site updates after the GitHub Pages deployment finishes. Supabase is
-not changed; it remains ratings-only.
+If the inbox is empty, Explorer opens that folder (terminal stays usable); place photos, press
+Enter, and processing continues.
 
-The web page explains that processing must be started on Mum's Windows laptop when opened on
-an iPad, iPhone, Mac, or another unsupported device. The protocol handler is local to the
-Windows user account and repository clone.
+Supabase is not changed; it remains ratings-only. New recipes appear from `data/recipes.json`
+after GitHub Pages refreshes.
+
+Emergency only: set `REZEPTE_ALLOW_URL_PASTE=1` in the settings file to fall back to a manual
+OneDrive URL prompt if Graph lookup fails.
+
+### Mum smoke-test checklist
+
+1. Run Setup / Configure so Graph login succeeded (`%APPDATA%\Rezepte\graph-token.json` exists).
+2. Put 1–2 clear recipe photos in Incoming; click the live-site button; confirm the German
+   terminal opens.
+3. Confirm PDF appears in the OneDrive recipe folder and the live site shows the new code/title
+   with a working PDF link after Pages deploys.
+4. Empty-inbox check: remove photos, click again, confirm Explorer opens, add a photo, press Enter.
+5. Optional: confirm an Apéro snack (Brioche + Lachsrogen) vs a fish main (Lachsfilet) lands in
+   themes 1 vs 6.
 
 ### Batch behavior and safety
 
 - One photo means one recipe; multiple photos present at the trigger are one recipe.
 - Photos are ordered by file modification time, then filename. The first is the PDF cover;
   remaining original photos are appended as full-page source images.
-- OCR is automatically structured without human review. Two-column and low-quality photos can
-  produce incorrect titles, ingredients, or steps. PDFs are marked as not manually verified.
-- Clear theme keywords select a theme; uncertain themes use `00 · TBD – call your son`.
-- Inputs are deleted only after OneDrive confirms the PDF and the GitHub push succeeds, and only
-  if each input still matches the exact snapshotted file. Pre-publish errors leave inputs
-  untouched; a post-publish cleanup problem can be retried from the saved batch state.
-- Photos added after a batch snapshot are not deleted or included in that batch.
-- A retry resumes an interrupted batch rather than creating a duplicate recipe. If a Git push
-  fails, fix the Git/network issue and click again.
-- The flow requires a clean working tree on `main`; unrelated or staged changes block the
-  automatic commit. Only `data/recipes.json` is staged and committed.
-- PDFs are created in the OneDrive sync folder and are not given anonymous sharing links.
-  Visitors need OneDrive access to open the PDF.
-- Each input is limited to 15 MB, with at most 20 photos and 100 MB total per batch.
-
-The generated PDF remains in the configured OneDrive-synced output folder. The input folder
-can likewise be the OneDrive-synced folder used by Mum's phone.
+- OCR is automatic (no review UI). Two-column and low-quality photos can still be wrong; PDFs
+  are marked as not manually verified. Batches with neither title nor ingredients are refused.
+- Theme inference is score-based (title weighs more). Uncertain themes use
+  `00 · Unklar – bitte prüfen`.
+- Keywords include title and extracted ingredient words so chip search works better.
+- Inputs are deleted only after the Graph URL is resolved and the GitHub push succeeds, and only
+  if each input still matches the snapshotted file.
+- A retry resumes an interrupted batch rather than creating a duplicate recipe.
+- Clean working tree on `main` required; only `data/recipes.json` is committed.
+- Limits: 15 MB per photo, 20 photos, 100 MB total per batch.
 
 ## Local review workflow
 
@@ -85,23 +94,21 @@ can likewise be the OneDrive-synced folder used by Mum's phone.
    PDF and publish its index entry.
 
 This review UI binds only to loopback. Photos, OCR text, job records, backups and generated
-PDFs are local and ignored by Git. Tesseract is launched without a shell.
+PDFs are local and ignored by Git. The shared OCR module prefers PaddleOCR (same as the batch).
 
-For common printed layouts without explicit ingredient or method headings, the importer also
-uses a serving header and numbered steps as extraction cues. Swiss headings such as “Das
-brauchts” and “Und so wirds gemacht” are recognized, but text from two-column pages can still
-be interleaved by OCR and should be corrected during review.
+The review workflow can still use Graph upload settings (`REZEPTE_GRAPH_CLIENT_ID`,
+`REZEPTE_ONEDRIVE_FOLDER`, `REZEPTE_ONEDRIVE_LINK_SCOPE`) and may open a pull request when
+`REZEPTE_GITHUB_PUBLISH=1` and `gh` is authenticated. Automatic batch processing pushes
+directly to `main`.
 
-The local review workflow's optional direct upload remains separate and can still be configured
-with `REZEPTE_GRAPH_CLIENT_ID`, `REZEPTE_ONEDRIVE_FOLDER`, and
-`REZEPTE_ONEDRIVE_LINK_SCOPE`. These settings are not required by the automatic OneDrive-sync
-workflow.
+## Mac development vs Windows E2E
 
-The review workflow can optionally create a GitHub pull request when
-`REZEPTE_GITHUB_PUBLISH=1` and `gh` is authenticated. Automatic batch processing is separate
-and pushes directly to `main` as described above.
+- **Mac:** run `npm test` for unit coverage (theme scoring, Graph refresh mock, empty-inbox wait
+  stubs, batch retry). Protocol handler, real OneDrive sync, and Windows OCR are not exercised.
+- **Mum’s Windows laptop:** run Setup once, then the smoke-test checklist above. No Cursor IDE
+  required—git pull + PowerShell is enough.
 
 ## Tests
 
-Run `npm test` for intake, PDF, private OneDrive URL, batch retry, Git publication, and recipe
+Run `npm test` for intake, PDF, Graph/OneDrive, batch retry, Git publication, and recipe
 formatting tests. PDF tests require the Playwright Chromium installation.

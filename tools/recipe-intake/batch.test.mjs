@@ -131,7 +131,60 @@ test("batch reports an empty incoming folder without requiring OneDrive setup", 
       indexPath,
       oneDrive: { configured: false, linkScope: "" },
       publishEnabled: true,
-    }), /No supported photo found in incoming folder/);
+      waitForPhotos: false,
+    }), /Keine unterstützten Fotos im Eingangsordner/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("empty inbox can wait for photos then continue", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "recipe-wait-batch-test-"));
+  const { repository, indexPath } = await createRepository(directory);
+  const intakeRoot = join(directory, "intake");
+  const inbox = join(intakeRoot, "incoming");
+  const output = join(intakeRoot, "output");
+  await mkdir(inbox, { recursive: true });
+  let opened = 0;
+  const oneDrive = {
+    configured: true,
+    async pdfUrl(path) {
+      assert.equal(await readFile(path, "utf8"), "%PDF-test");
+      return "https://onedrive.example/waited";
+    },
+  };
+  try {
+    const result = await processIncomingBatch({
+      repoRoot: repository,
+      intakeRoot,
+      inbox,
+      indexPath,
+      pdfOutput: output,
+      oneDrive,
+      publishEnabled: true,
+      waitForPhotos: true,
+      dependencies: {
+        async openInboxFolder() {
+          opened += 1;
+        },
+        async waitForEnter() {
+          await writeFile(join(inbox, "later.jpg"), "photo");
+        },
+        async ocr() {
+          return {
+            text: "Lachsfilet mit Dill\nZutaten:\n1 Filet\nZubereitung:\nBraten.",
+            engine: "test",
+          };
+        },
+        async generatePdf(recipe, _hero, destination) {
+          assert.equal(recipe.theme, 6);
+          await writeFile(destination, "%PDF-test");
+        },
+      },
+    });
+    assert.equal(opened, 1);
+    assert.equal(result.code, "06-001");
+    assert.equal(result.deleted, 1);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

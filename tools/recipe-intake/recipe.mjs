@@ -1,7 +1,7 @@
 import { basename, extname } from "node:path";
 
 export const THEMES = {
-  0: "TBD – call your son",
+  0: "Unklar – bitte prüfen",
   1: "Apéro & Snacks",
   2: "Salate",
   3: "Suppen",
@@ -21,6 +21,8 @@ export const IMAGE_TYPES = new Map([
   [".jpeg", "image/jpeg"],
   [".png", "image/png"],
   [".webp", "image/webp"],
+  [".heic", "image/heic"],
+  [".heif", "image/heif"],
 ]);
 
 export function normalizeKeywords(values) {
@@ -37,23 +39,80 @@ export function normalizeKeywords(values) {
   return [...new Set(words.filter((word) => !/^\d+$/.test(word)))].join(" ");
 }
 
-export function inferTheme(text) {
-  const normalized = normalizeKeywords([String(text || "")]);
-  const rules = [
-    [1, /\b(?:apero|snack|fingerfood|brioche|toast|bruschetta|canape|haeppchen|sandwich)\w*\b/],
-    [2, /\b(?:salat|salade)\w*\b/],
-    [3, /\b(?:suppe|soup|bouillon)\w*\b/],
-    [4, /\b(?:vorspeise|carpaccio|antipasti)\w*\b/],
-    [10, /\b(?:dessert|mousse|glace|sorbet|pudding)\w*\b/],
-    [11, /\b(?:kuchen|cake|torte|gebaeck|biskuit)\w*\b/],
-    [12, /\b(?:drink|cocktail|smoothie|limonade|getraenk)\w*\b/],
-    [5, /\b(?:fleisch|poulet|huhn|chicken|rind|kalb|schwein|lamm|hackfleisch)\w*\b/],
-    [6, /\b(?:fisch|lachs|salmon|forelle|thon|thunfisch|crevette|garnele)\w*\b/],
-    [7, /\b(?:pasta|nudel|reis|risotto|couscous|getreide)\w*\b/],
-    [8, /\b(?:vegetarisch|vegan|tofu|linse|kichererbse)\w*\b/],
-    [9, /\b(?:beilage|topping|garnitur)\w*\b/],
-  ];
-  return rules.find(([, pattern]) => pattern.test(normalized))?.[0] ?? 0;
+function countMatches(text, pattern) {
+  const matches = String(text || "").match(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`));
+  return matches ? matches.length : 0;
+}
+
+function scoreThemeSignals(normalizedTitle, normalizedBody) {
+  const titleWeight = 4;
+  const bodyWeight = 1;
+  const score = (titlePattern, bodyPattern, weight = 1) =>
+    (countMatches(normalizedTitle, titlePattern) * titleWeight +
+      countMatches(normalizedBody, bodyPattern || titlePattern) * bodyWeight) * weight;
+
+  const snackCarrier = /\b(?:apero|snack|fingerfood|brioche|toast|bruschetta|canape|haeppchen|sandwich|cracker|crostini)\w*\b/;
+  const snackGarnish = /\b(?:lachsrogen|kaviar|tapenade|hummus|dip)\w*\b/;
+  const fishMain = /\b(?:fisch|lachsfilet|lachsschnitte|salmon|forelle|thon|thunfisch|seeteufel|Kabeljau|eglifilet|egli|zander|crevette|garnele|meeresfruechte|meerrettich)\w*\b/;
+  const fishWord = /\b(?:lachs|fisch|salmon|forelle|thon|thunfisch|crevette|garnele)\w*\b/;
+  const meatMain = /\b(?:fleisch|poulet|huhn|chicken|rind|kalb|schwein|lamm|hackfleisch|braten|schnitzel|filet)\w*\b/;
+  const scores = new Map([
+    [1, score(snackCarrier, snackCarrier) + score(snackGarnish, snackGarnish, 0.5)],
+    [2, score(/\b(?:salat|salade)\w*\b/)],
+    [3, score(/\b(?:suppe|soup|bouillon)\w*\b/)],
+    [4, score(/\b(?:vorspeise|carpaccio|antipasti)\w*\b/)],
+    [10, score(/\b(?:dessert|mousse|glace|sorbet|pudding)\w*\b/)],
+    [11, score(/\b(?:kuchen|cake|torte|gebaeck|biskuit)\w*\b/)],
+    [12, score(/\b(?:drink|cocktail|smoothie|limonade|getraenk)\w*\b/)],
+    [5, score(meatMain)],
+    [6, score(fishMain, fishMain, 1.25) + score(fishWord, fishWord)],
+    [7, score(/\b(?:pasta|nudel|reis|risotto|couscous|getreide)\w*\b/)],
+    [8, score(/\b(?:vegetarisch|vegan|tofu|linse|kichererbse)\w*\b/)],
+    [9, score(/\b(?:beilage|topping|garnitur)\w*\b/)],
+  ]);
+
+  // Snack carriers with caviar/roe stay Apéro; main-course fish/meat beat brioche/toast noise.
+  const apero = scores.get(1) || 0;
+  const fish = scores.get(6) || 0;
+  const meat = scores.get(5) || 0;
+  if (fish > 0 && apero > 0) {
+    const titleHasSnack = snackCarrier.test(normalizedTitle);
+    const titleHasFishMain = fishMain.test(normalizedTitle) || (fishWord.test(normalizedTitle) && !snackGarnish.test(normalizedTitle));
+    if (titleHasFishMain && !titleHasSnack) scores.set(1, apero * 0.25);
+    else if (titleHasSnack && snackGarnish.test(normalizedTitle + " " + normalizedBody)) scores.set(6, fish * 0.35);
+    else if (fish >= apero) scores.set(1, apero * 0.4);
+  }
+  if (meat > 0 && apero > 0 && meat >= apero) scores.set(1, apero * 0.4);
+
+  return scores;
+}
+
+/**
+ * Infer theme from OCR text, or from { title, body } so the title weighs more.
+ */
+export function inferTheme(input) {
+  let titleText = "";
+  let bodyText = "";
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    titleText = String(input.title || "");
+    bodyText = String(input.body || input.text || "");
+  } else {
+    bodyText = String(input || "");
+  }
+  const normalizedTitle = normalizeKeywords([titleText]);
+  const normalizedBody = normalizeKeywords([bodyText]);
+  if (!normalizedTitle && !normalizedBody) return 0;
+
+  const scores = scoreThemeSignals(normalizedTitle, normalizedBody);
+  let bestTheme = 0;
+  let bestScore = 0;
+  for (const [theme, value] of scores.entries()) {
+    if (value > bestScore) {
+      bestScore = value;
+      bestTheme = theme;
+    }
+  }
+  return bestScore > 0 ? bestTheme : 0;
 }
 
 export function inferRecipeTitle(ocrTexts, fallback = "") {

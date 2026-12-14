@@ -1,7 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { copyFile, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { createInterface } from "node:readline/promises";
 import { dirname, extname, join, resolve } from "node:path";
+import { platform } from "node:os";
+import { spawn } from "node:child_process";
+import { stdin as input, stdout as output } from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   IMAGE_TYPES,
@@ -14,7 +18,7 @@ import {
   supportedImageType,
 } from "./recipe.mjs";
 import { generateRecipePdf } from "./pdf.mjs";
-import { runOcr } from "./ocr.mjs";
+import { runOcrWithEngine } from "./ocr.mjs";
 import {
   assertMainWorkingTreeClean,
   commitIndexToMain,
@@ -22,6 +26,7 @@ import {
   pushMain,
 } from "./publisher.mjs";
 import { OneDriveLinkPrompt } from "./onedrive-link.mjs";
+import { OneDriveSyncUrlResolver } from "./onedrive.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const maxImageBytes = 15 * 1024 * 1024;
@@ -68,6 +73,42 @@ function logProgress(label, complete = 0, total = 0) {
   console.log(`[${bar}] ${label}`);
 }
 
+async function promptEnter(message) {
+  const terminal = createInterface({ input, output });
+  try {
+    await terminal.question(message);
+  } finally {
+    terminal.close();
+  }
+}
+
+export async function openInboxFolder(inbox) {
+  if (platform() === "win32") {
+    spawn("explorer.exe", [inbox], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    }).unref();
+    return;
+  }
+  if (platform() === "darwin") {
+    spawn("open", [inbox], { detached: true, stdio: "ignore" }).unref();
+  }
+}
+
+async function waitForPhotos(inbox, {
+  openFolder = openInboxFolder,
+  waitForEnter = promptEnter,
+  snapshot = snapshotPhotos,
+} = {}) {
+  console.log(`Keine Fotos im Eingangsordner gefunden:\n  ${inbox}`);
+  console.log("Unterstützt: JPG, JPEG, PNG, WEBP, HEIC, HEIF.");
+  await openFolder(inbox);
+  console.log("Der Eingangsordner wurde geöffnet (Terminal bleibt sichtbar).");
+  await waitForEnter("Fotos hineinlegen, dann Enter drücken … ");
+  return snapshot(inbox);
+}
+
 async function acquireLock(lockPath) {
   await mkdir(dirname(lockPath), { recursive: true });
   const token = randomUUID();
@@ -109,28 +150,28 @@ async function acquireLock(lockPath) {
           throw readError;
         }
       }
-      if (!stale) throw new Error("Recipe intake is already running. Wait for the other terminal window to finish.");
+      if (!stale) throw new Error("Die Rezeptverarbeitung läuft bereits. Bitte das andere Terminalfenster abwarten.");
       await unlink(lockPath);
     }
   }
-  throw new Error("Could not acquire the recipe intake lock.");
+  throw new Error("Die Rezeptverarbeitung konnte nicht gestartet werden (Sperre).");
 }
 
-async function snapshotPhotos(inbox) {
+export async function snapshotPhotos(inbox) {
   const photos = [];
   let totalBytes = 0;
   for (const entry of await readdir(inbox, { withFileTypes: true })) {
     if (!entry.isFile() || !supportedImageType(entry.name)) continue;
     const path = join(inbox, entry.name);
     const before = await stat(path);
-    if (before.size <= 0) throw new Error(`Input photo '${entry.name}' is empty.`);
-    if (before.size > maxImageBytes) throw new Error(`Input photo '${entry.name}' exceeds the 15 MB limit.`);
+    if (before.size <= 0) throw new Error(`Das Foto «${entry.name}» ist leer.`);
+    if (before.size > maxImageBytes) throw new Error(`Das Foto «${entry.name}» ist grösser als 15 MB.`);
     totalBytes += before.size;
-    if (totalBytes > maxBatchBytes) throw new Error("The photo batch exceeds the 100 MB total limit.");
+    if (totalBytes > maxBatchBytes) throw new Error("Die Fotos zusammen überschreiten 100 MB.");
     const digest = await hashFile(path);
     const after = await stat(path);
     if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) {
-      throw new Error(`Input photo '${entry.name}' changed while the batch was being prepared.`);
+      throw new Error(`Das Foto «${entry.name}» hat sich während der Vorbereitung geändert.`);
     }
     photos.push({
       name: entry.name,
@@ -139,11 +180,8 @@ async function snapshotPhotos(inbox) {
       sha256: digest,
     });
   }
-  if (!photos.length) {
-    throw new Error(`No supported photo found in incoming folder: ${inbox}`);
-  }
   if (photos.length > maxBatchPhotos) {
-    throw new Error(`Found ${photos.length} photos; the maximum batch size is ${maxBatchPhotos}.`);
+    throw new Error(`${photos.length} Fotos gefunden; höchstens ${maxBatchPhotos} erlaubt.`);
   }
   photos.sort((left, right) => left.mtimeMs - right.mtimeMs || left.name.localeCompare(right.name, "de", { numeric: true }));
   return photos;
@@ -157,7 +195,7 @@ async function listManifests(batchesRoot) {
     try {
       manifests.push({ path, directory: dirname(path), value: JSON.parse(await readFile(path, "utf8")) });
     } catch (error) {
-      if (error.code !== "ENOENT") throw new Error(`Could not read recipe batch state '${path}': ${error.message}`);
+      if (error.code !== "ENOENT") throw new Error(`Batch-Status «${path}» konnte nicht gelesen werden: ${error.message}`);
     }
   }
   return manifests;
@@ -175,7 +213,7 @@ async function matchingInputPaths(photos, inbox) {
     const path = join(inbox, photo.name);
     try {
       if (await hashFile(path) !== photo.sha256) {
-        throw new Error(`'${photo.name}' changed after the batch snapshot; it was not deleted.`);
+        throw new Error(`«${photo.name}» hat sich nach dem Schnappschuss geändert und wurde nicht gelöscht.`);
       }
       sources.push({ path, photo });
     } catch (error) {
@@ -189,14 +227,14 @@ async function resumePendingDeletion(batchesRoot, inbox) {
   const manifests = await listManifests(batchesRoot);
   for (const { path, value: manifest } of manifests) {
     if (!["pushed", "deleting"].includes(manifest.status)) continue;
-    console.log(`Finishing cleanup for already published recipe ${manifest.code}.`);
+    console.log(`Aufräumen für bereits veröffentlichtes Rezept ${manifest.code} wird abgeschlossen.`);
     manifest.status = "deleting";
     await saveManifest(path, manifest);
     const sources = await matchingInputPaths(manifest.photos, inbox);
     for (const { path: sourcePath, photo } of sources) {
       try {
         if (await hashFile(sourcePath) !== photo.sha256) {
-          throw new Error(`'${photo.name}' changed after publication; it was not deleted.`);
+          throw new Error(`«${photo.name}» hat sich nach der Veröffentlichung geändert und wurde nicht gelöscht.`);
         }
         await unlink(sourcePath);
       } catch (error) {
@@ -207,7 +245,7 @@ async function resumePendingDeletion(batchesRoot, inbox) {
     manifest.status = "done";
     manifest.completedAt = new Date().toISOString();
     await saveManifest(path, manifest);
-    console.log(`Cleanup complete for ${manifest.code}.`);
+    console.log(`Aufräumen für ${manifest.code} abgeschlossen.`);
     return true;
   }
   return false;
@@ -227,13 +265,13 @@ async function findPendingBatch(batchesRoot, photos) {
     });
     if (matches) {
       if (batchSignature(manifestPhotos) !== entry.value.signature) {
-        throw new Error(`Saved batch state '${entry.value.id}' does not match its photo manifest.`);
+        throw new Error(`Gespeicherter Batch «${entry.value.id}» stimmt nicht mit den Fotos überein.`);
       }
       return entry;
     }
     const overlapping = manifestPhotos.find((expected) => byName.has(expected.name));
     if (overlapping) {
-      throw new Error(`An unfinished batch contains '${overlapping.name}', but its saved photo set no longer matches. Restore the original input files before retrying.`);
+      throw new Error(`Ein unterbrochener Batch enthält «${overlapping.name}», aber die Fotos passen nicht mehr. Originalfotos wiederherstellen und erneut versuchen.`);
     }
   }
   return null;
@@ -246,12 +284,12 @@ async function createBatch(batchesRoot, inbox, photos) {
   const savedPhotos = [];
   for (const [index, photo] of photos.entries()) {
     const extension = extname(photo.name).toLowerCase();
-    if (!IMAGE_TYPES.has(extension)) throw new Error(`Unsupported photo type: ${photo.name}`);
+    if (!IMAGE_TYPES.has(extension)) throw new Error(`Nicht unterstütztes Fotoformat: ${photo.name}`);
     const workingName = `source-${String(index + 1).padStart(2, "0")}${extension}`;
     const workingPath = join(directory, "sources", workingName);
     await copyFile(join(inbox, photo.name), workingPath);
     if (await hashFile(workingPath) !== photo.sha256) {
-      throw new Error(`Input photo '${photo.name}' changed while it was being copied.`);
+      throw new Error(`Das Foto «${photo.name}» hat sich beim Kopieren geändert.`);
     }
     savedPhotos.push({ ...photo, workingName });
   }
@@ -278,31 +316,50 @@ function uniqueLines(lines) {
   });
 }
 
+async function defaultOcr(path, options) {
+  const { text, engine } = await runOcrWithEngine(path, options);
+  return { text, engine };
+}
+
 async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguage, ocr) {
   const texts = [];
+  const engines = [];
   for (const [index, photo] of manifest.photos.entries()) {
-    logProgress(`Reading photo ${index + 1} of ${manifest.photos.length}: ${photo.name}`, index, manifest.photos.length);
-    texts.push(await ocr(join(directory, "sources", photo.workingName), {
+    logProgress(`OCR Foto ${index + 1} von ${manifest.photos.length}: ${photo.name}`, index, manifest.photos.length);
+    const result = await ocr(join(directory, "sources", photo.workingName), {
       command: tesseract,
       language: ocrLanguage,
-    }));
+    });
+    if (typeof result === "string") {
+      texts.push(result);
+    } else {
+      texts.push(result.text);
+      if (result.engine) engines.push(result.engine);
+    }
   }
-  logProgress(`OCR complete for ${manifest.photos.length} photo${manifest.photos.length === 1 ? "" : "s"}`, manifest.photos.length, manifest.photos.length);
+  if (engines.length) {
+    console.log(`OCR-Engine: ${[...new Set(engines)].join(", ")}`);
+  }
+  logProgress(`OCR fertig (${manifest.photos.length} Foto${manifest.photos.length === 1 ? "" : "s"})`, manifest.photos.length, manifest.photos.length);
   const candidates = texts.map(extractRecipeCandidates);
   const ingredients = uniqueLines(candidates.flatMap((candidate) => candidate.ingredients));
   const instructions = uniqueLines(candidates.flatMap((candidate) => candidate.instructions));
-  const title = inferRecipeTitle(texts, candidates.find((candidate) => candidate.title)?.title || "") || "Unbenanntes Rezept";
-  const theme = inferTheme([title, ...texts].join("\n"));
+  const title = inferRecipeTitle(texts, candidates.find((candidate) => candidate.title)?.title || "") || "";
+  const theme = inferTheme({ title, body: texts.join("\n") });
+  if (!title && !ingredients.some((line) => !line.startsWith("## "))) {
+    throw new Error("OCR hat weder einen Titel noch Zutaten erkannt. Bitte schärfere Fotos verwenden und erneut versuchen.");
+  }
+  const resolvedTitle = title || "Unbenanntes Rezept";
   const index = JSON.parse(await readFile(indexPath, "utf8"));
   const code = nextRecipeCode(index.recipes, theme);
   return {
     code,
-    title: title.slice(0, 160),
+    title: resolvedTitle.slice(0, 160),
     theme,
     servings: candidates.find((candidate) => candidate.servings)?.servings || "",
     ingredients,
     instructions,
-    keywords: normalizeKeywords([title, ...ingredients.filter((line) => !line.startsWith("## "))]),
+    keywords: normalizeKeywords([resolvedTitle, ...ingredients.filter((line) => !line.startsWith("## "))]),
     source: "Automatisch aus Foto(s) übernommen",
     sourceStatus: "not-verified",
     sourceCheckNotes: "Automatisch per OCR erfasst; nicht manuell geprüft.",
@@ -329,14 +386,14 @@ function findArrayEnd(text, start) {
       return index;
     }
   }
-  throw new Error("Could not locate the end of the recipes array in data/recipes.json.");
+  throw new Error("Das Ende des recipes-Arrays in data/recipes.json wurde nicht gefunden.");
 }
 
 function appendRecipeRecord(currentText, recipeCount, recipeRecord) {
   const recipesKey = currentText.indexOf("\"recipes\"");
   const arrayStart = currentText.indexOf("[", recipesKey);
   if (recipesKey < 0 || arrayStart < 0) {
-    throw new Error("Could not locate the recipes array in data/recipes.json.");
+    throw new Error("Das recipes-Array in data/recipes.json wurde nicht gefunden.");
   }
   const arrayEnd = findArrayEnd(currentText, arrayStart);
   const record = JSON.stringify(recipeRecord);
@@ -378,7 +435,7 @@ async function writeIndexEntry(indexPath, backupsRoot, manifest, manifestPath) {
   let updated = currentText;
   if (existing) {
     const sameEntry = Object.entries(recipeRecord).every(([key, value]) => existing[key] === value);
-    if (!sameEntry) throw new Error(`Recipe code ${manifest.recipe.code} already exists with different data.`);
+    if (!sameEntry) throw new Error(`Rezeptnummer ${manifest.recipe.code} existiert bereits mit anderen Daten.`);
   } else {
     const backupName = `${new Date().toISOString().replaceAll(":", "-")}-recipes.json`;
     await writeFile(join(backupsRoot, backupName), currentText, "utf8");
@@ -391,7 +448,7 @@ async function writeIndexEntry(indexPath, backupsRoot, manifest, manifestPath) {
   await saveManifest(manifestPath, manifest);
   if (updated !== currentText) {
     if (await hashFile(indexPath) !== manifest.indexBeforeSha256) {
-      throw new Error("data/recipes.json changed while the recipe entry was being prepared.");
+      throw new Error("data/recipes.json hat sich während der Vorbereitung geändert.");
     }
     const temporary = `${indexPath}.${process.pid}.tmp`;
     await writeFile(temporary, updated, "utf8");
@@ -412,21 +469,24 @@ async function processStages(context, batch, dependencies) {
     ocrLanguage,
     publishEnabled,
   } = context;
-  const ocr = dependencies.ocr || runOcr;
+  const ocr = dependencies.ocr || defaultOcr;
   const makePdf = dependencies.generatePdf || generateRecipePdf;
   const checkClean = dependencies.assertMainWorkingTreeClean || assertMainWorkingTreeClean;
   const commitIndex = dependencies.commitIndexToMain || commitIndexToMain;
   const push = dependencies.pushMain || pushMain;
 
   if (!manifest.recipe) {
+    console.log("Schritt 1/5: Text aus den Fotos lesen …");
     manifest.recipe = await buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguage, ocr);
     manifest.pdfFileName = sanitizePdfFilename(manifest.recipe.code, manifest.recipe.title);
     manifest.pdfPath = join(pdfOutput, manifest.pdfFileName);
     manifest.status = "extracted";
     await save();
+    console.log(`Erkannt: ${manifest.recipe.code} · ${manifest.recipe.title}`);
   }
   if (manifest.status === "extracted") {
-    logProgress(`Generating ${manifest.pdfFileName}`, 0, 1);
+    console.log("Schritt 2/5: PDF erzeugen …");
+    logProgress(`PDF ${manifest.pdfFileName}`, 0, 1);
     const stagedPdfPath = join(directory, manifest.pdfFileName);
     if (!(await fileExists(stagedPdfPath))) {
       const temporaryPdfPath = `${stagedPdfPath}.tmp`;
@@ -448,38 +508,40 @@ async function processStages(context, batch, dependencies) {
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
       if (await hashFile(stagedPdfPath) !== await hashFile(manifest.pdfPath)) {
-        throw new Error(`PDF output already exists and does not match this batch: ${manifest.pdfPath}`);
+        throw new Error(`PDF existiert bereits und gehört nicht zu diesem Batch: ${manifest.pdfPath}`);
       }
     }
     manifest.status = "pdf-ready";
     await save();
-    logProgress("PDF saved in OneDrive sync folder", 1, 1);
+    logProgress("PDF im OneDrive-Ordner gespeichert", 1, 1);
   }
 
   if (manifest.status === "pdf-ready") {
+    console.log("Schritt 3/5: OneDrive-Link ermitteln …");
     manifest.pdfUrl = await oneDrive.pdfUrl(manifest.pdfPath);
     manifest.status = "url-ready";
     await save();
-    console.log("Private OneDrive file URL provided.");
+    console.log("Privater OneDrive-Link übernommen.");
   }
 
   if (manifest.status === "uploaded" || manifest.status === "url-ready") {
+    console.log("Schritt 4/5: Rezeptindex aktualisieren …");
     await checkClean(repoPath, indexPath);
     await writeIndexEntry(indexPath, context.backupsRoot, manifest, manifestPath);
-    console.log("Recipe title and tags added to data/recipes.json.");
+    console.log("Titel und Suchbegriffe in data/recipes.json eingetragen.");
   }
 
   if (manifest.status === "index-written") {
     const actualIndexHash = await hashFile(indexPath);
     if (actualIndexHash === manifest.indexBeforeSha256 && actualIndexHash !== manifest.indexAfterSha256) {
       if (await hashFile(indexPath) !== manifest.indexBeforeSha256) {
-        throw new Error("data/recipes.json changed while the saved recipe entry was being restored.");
+        throw new Error("data/recipes.json hat sich geändert, während der Eintrag wiederhergestellt wurde.");
       }
       const temporary = `${indexPath}.${process.pid}.tmp`;
       await writeFile(temporary, manifest.indexContent, "utf8");
       await rename(temporary, indexPath);
     } else if (actualIndexHash !== manifest.indexAfterSha256) {
-      throw new Error("data/recipes.json changed after the recipe entry was prepared. Restore the saved batch state before retrying.");
+      throw new Error("data/recipes.json hat sich nach der Vorbereitung geändert. Gespeicherten Batch wiederherstellen und erneut versuchen.");
     }
     let committed;
     const head = await getMainHeadIndex(repoPath, indexPath);
@@ -497,11 +559,12 @@ async function processStages(context, batch, dependencies) {
   }
 
   if (manifest.status === "commit-created") {
-    if (!publishEnabled) throw new Error("Set REZEPTE_GITHUB_PUBLISH=1 to enable direct publication to main.");
+    console.log("Schritt 5/5: Nach GitHub veröffentlichen …");
+    if (!publishEnabled) throw new Error("REZEPTE_GITHUB_PUBLISH=1 setzen, um direkt nach main zu veröffentlichen.");
     await push(repoPath, manifest.commitHash);
     manifest.status = "pushed";
     await save();
-    console.log("Recipe index pushed to GitHub main.");
+    console.log("Rezeptindex nach GitHub (main) gepusht.");
   }
 
   if (manifest.status === "pushed" || manifest.status === "deleting") {
@@ -512,7 +575,7 @@ async function processStages(context, batch, dependencies) {
     for (const { path: sourcePath, photo } of sources) {
       try {
         if (await hashFile(sourcePath) !== photo.sha256) {
-          throw new Error(`'${photo.name}' changed after publication; it was not deleted.`);
+          throw new Error(`«${photo.name}» hat sich nach der Veröffentlichung geändert und wurde nicht gelöscht.`);
         }
         await unlink(sourcePath);
         deleted += 1;
@@ -524,8 +587,9 @@ async function processStages(context, batch, dependencies) {
     manifest.status = "done";
     manifest.completedAt = new Date().toISOString();
     await save();
-    console.log(`Done: ${manifest.recipe.code} · ${manifest.recipe.title}. Deleted ${deleted} input photo${deleted === 1 ? "" : "s"}.`);
-    console.log("The static site will refresh after the GitHub Pages deployment completes.");
+    console.log(`Fertig: ${manifest.recipe.code} · ${manifest.recipe.title}`);
+    console.log(`${deleted} Eingangsfoto${deleted === 1 ? "" : "s"} gelöscht.`);
+    console.log("Die Live-Seite aktualisiert sich, sobald GitHub Pages fertig ist (meist 1–2 Minuten).");
     return { code: manifest.recipe.code, title: manifest.recipe.title, pdfPath: manifest.pdfPath, deleted };
   }
   return { code: manifest.recipe?.code, title: manifest.recipe?.title, status: manifest.status };
@@ -542,9 +606,15 @@ export async function processIncomingBatch(options = {}) {
   const tesseract = options.tesseract || process.env.TESSERACT_CMD || "tesseract";
   const ocrLanguage = options.ocrLanguage || process.env.REZEPTE_OCR_LANG || "deu+eng";
   const publishEnabled = options.publishEnabled ?? process.env.REZEPTE_GITHUB_PUBLISH === "1";
-  const oneDrive = options.oneDrive || new OneDriveLinkPrompt({
-    oneDriveRoot: process.env.REZEPTE_ONEDRIVE_ROOT || process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || "",
+  const waitForPhotosEnabled = options.waitForPhotos ?? false;
+  const oneDrive = options.oneDrive || await OneDriveSyncUrlResolver.fromEnvironment({
     outputFolder: pdfOutput,
+    pasteFallback: process.env.REZEPTE_ALLOW_URL_PASTE === "1"
+      ? new OneDriveLinkPrompt({
+          oneDriveRoot: process.env.REZEPTE_ONEDRIVE_ROOT || process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || "",
+          outputFolder: pdfOutput,
+        })
+      : null,
   });
 
   await Promise.all([mkdir(inbox, { recursive: true }), mkdir(batchesRoot, { recursive: true }), mkdir(backupsRoot, { recursive: true }), mkdir(pdfOutput, { recursive: true })]);
@@ -553,20 +623,33 @@ export async function processIncomingBatch(options = {}) {
     if (await resumePendingDeletion(batchesRoot, inbox)) {
       return { status: "cleanup-resumed" };
     }
-    const photos = await snapshotPhotos(inbox);
+    let photos = await snapshotPhotos(inbox);
+    if (!photos.length) {
+      if (!waitForPhotosEnabled) {
+        throw new Error(`Keine unterstützten Fotos im Eingangsordner: ${inbox}`);
+      }
+      photos = await waitForPhotos(inbox, {
+        openFolder: options.dependencies?.openInboxFolder || openInboxFolder,
+        waitForEnter: options.dependencies?.waitForEnter || promptEnter,
+        snapshot: snapshotPhotos,
+      });
+      if (!photos.length) {
+        throw new Error(`Immer noch keine Fotos in: ${inbox}`);
+      }
+    }
     if (!oneDrive.configured) {
-      throw new Error("Set REZEPTE_PDF_OUTPUT to a folder inside the OneDrive sync root.");
+      throw new Error("OneDrive/Graph ist nicht eingerichtet. Configure-RecipeIntake.ps1 ausführen und Microsoft anmelden.");
     }
     if (!publishEnabled) {
-      throw new Error("Direct GitHub publication is disabled. Set REZEPTE_GITHUB_PUBLISH=1 after setup.");
+      throw new Error("GitHub-Veröffentlichung ist aus. REZEPTE_GITHUB_PUBLISH=1 nach dem Setup setzen.");
     }
-    console.log(`Found ${photos.length} photo${photos.length === 1 ? "" : "s"}; treating them as one recipe.`);
+    console.log(`${photos.length} Foto${photos.length === 1 ? "" : "s"} gefunden – werden als ein Rezept verarbeitet.`);
     const batch = await findPendingBatch(batchesRoot, photos) || await createBatch(batchesRoot, inbox, photos);
     const context = { repoPath, inbox, indexPath, pdfOutput, backupsRoot, oneDrive, tesseract, ocrLanguage, publishEnabled };
     if (!["index-written", "commit-created"].includes(batch.value.status)) {
       await (options.dependencies?.assertMainWorkingTreeClean || assertMainWorkingTreeClean)(repoPath, indexPath);
     }
-    if (batch.value.status === "done") throw new Error("This input batch was already completed; remove the photos before retrying.");
+    if (batch.value.status === "done") throw new Error("Dieser Batch ist schon fertig; Fotos entfernen, bevor Sie erneut starten.");
     return await processStages(context, batch, options.dependencies || {});
   } finally {
     await releaseLock();
@@ -574,15 +657,11 @@ export async function processIncomingBatch(options = {}) {
 }
 
 async function runCli() {
-  console.log("Recipe photo batch started.");
+  console.log("Rezept aus Fotos – automatische Verarbeitung gestartet.");
   try {
-    const oneDrive = new OneDriveLinkPrompt({
-      oneDriveRoot: process.env.REZEPTE_ONEDRIVE_ROOT || process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || "",
-      outputFolder: process.env.REZEPTE_PDF_OUTPUT || join(repoRoot, "data", "intake", "output"),
-    });
-    await processIncomingBatch({ oneDrive });
+    await processIncomingBatch({ waitForPhotos: true });
   } catch (error) {
-    console.error(`ERROR: ${error.message}`);
+    console.error(`FEHLER: ${error.message}`);
     process.exitCode = 1;
   }
 }

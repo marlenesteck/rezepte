@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OneDriveClient } from "./onedrive.mjs";
@@ -132,7 +132,11 @@ test("Microsoft device sign-in keeps the access token in memory", async () => {
           }
         : {
             ok: true,
-            json: async () => ({ access_token: "access-secret", expires_in: 3600 }),
+            json: async () => ({
+              access_token: "access-secret",
+              refresh_token: "refresh-secret",
+              expires_in: 3600,
+            }),
           };
     },
   });
@@ -144,5 +148,94 @@ test("Microsoft device sign-in keeps the access token in memory", async () => {
   }
   assert.deepEqual(client.loginStatus(), { status: "authorized" });
   assert.equal(requests.length, 2);
-  assert.doesNotMatch(JSON.stringify(client.loginStatus()), /access-secret|device-secret/);
+  assert.equal(client.refreshToken, "refresh-secret");
+  assert.doesNotMatch(JSON.stringify(client.loginStatus()), /access-secret|device-secret|refresh-secret/);
+});
+
+test("refresh token renews the access token and persists it", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "recipe-graph-refresh-"));
+  const tokenPath = join(directory, "graph-token.json");
+  const requests = [];
+  const client = new OneDriveClient({
+    clientId: "public-client-id",
+    folder: "Recipes",
+    linkScope: "private",
+    refreshToken: "old-refresh",
+    tokenPath,
+    fetchImpl: async (url, options) => {
+      requests.push({ url: String(url), body: String(options.body || "") });
+      return {
+        ok: true,
+        json: async () => ({
+          access_token: "new-access",
+          refresh_token: "new-refresh",
+          expires_in: 3600,
+        }),
+      };
+    },
+  });
+  try {
+    assert.equal(await client.token(), "new-access");
+    assert.equal(client.refreshToken, "new-refresh");
+    const saved = JSON.parse(await readFile(tokenPath, "utf8"));
+    assert.equal(saved.refresh_token, "new-refresh");
+    assert.equal(saved.client_id, "public-client-id");
+    assert.match(requests[0].body, /grant_type=refresh_token/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("sync URL resolver polls Graph for the private webUrl", async () => {
+  const { OneDriveSyncUrlResolver } = await import("./onedrive.mjs");
+  const directory = await mkdtemp(join(tmpdir(), "recipe-sync-url-"));
+  const root = join(directory, "OneDrive");
+  const output = join(root, "Recipes");
+  const pdfPath = join(output, "06-001 Lachs.pdf");
+  await mkdir(output, { recursive: true });
+  await writeFile(pdfPath, Buffer.from("%PDF-sync"));
+  let polls = 0;
+  const client = new OneDriveClient({
+    clientId: "id",
+    folder: "Recipes",
+    linkScope: "private",
+    refreshToken: "refresh",
+    tokenPath: join(directory, "graph-token.json"),
+    fetchImpl: async (url) => {
+      if (String(url).includes("/token")) {
+        return {
+          ok: true,
+          json: async () => ({ access_token: "access", expires_in: 3600, refresh_token: "refresh" }),
+        };
+      }
+      polls += 1;
+      if (polls < 2) {
+        return { ok: false, status: 404, statusText: "Not Found", json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: async () => ({
+          id: "item-1",
+          size: Buffer.from("%PDF-sync").length,
+          webUrl: "https://onedrive.live.com/private-lachs",
+        }),
+      };
+    },
+  });
+  const resolver = new OneDriveSyncUrlResolver({
+    client,
+    oneDriveRoot: root,
+    outputFolder: output,
+    pollIntervalMs: 10,
+    timeoutMs: 1000,
+  });
+  try {
+    assert.equal(resolver.configured, true);
+    assert.equal(await resolver.pdfUrl(pdfPath), "https://onedrive.live.com/private-lachs");
+    assert.ok(polls >= 2);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
