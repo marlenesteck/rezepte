@@ -317,13 +317,13 @@ function uniqueLines(lines) {
 }
 
 async function defaultOcr(path, options) {
-  const { text, engine } = await runOcrWithEngine(path, options);
-  return { text, engine };
+  return runOcrWithEngine(path, options);
 }
 
 async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguage, ocr) {
   const texts = [];
   const engines = [];
+  const titles = [];
   for (const [index, photo] of manifest.photos.entries()) {
     logProgress(`OCR Foto ${index + 1} von ${manifest.photos.length}: ${photo.name}`, index, manifest.photos.length);
     const result = await ocr(join(directory, "sources", photo.workingName), {
@@ -335,6 +335,7 @@ async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguag
     } else {
       texts.push(result.text);
       if (result.engine) engines.push(result.engine);
+      if (result.title) titles.push(result.title);
     }
   }
   if (engines.length) {
@@ -344,7 +345,8 @@ async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguag
   const candidates = texts.map(extractRecipeCandidates);
   const ingredients = uniqueLines(candidates.flatMap((candidate) => candidate.ingredients));
   const instructions = uniqueLines(candidates.flatMap((candidate) => candidate.instructions));
-  const title = inferRecipeTitle(texts, candidates.find((candidate) => candidate.title)?.title || "") || "";
+  const title = inferRecipeTitle(titles) ||
+    inferRecipeTitle(texts, candidates.find((candidate) => candidate.title)?.title || "");
   const theme = inferTheme({ title, body: texts.join("\n") });
   if (!title && !ingredients.some((line) => !line.startsWith("## "))) {
     throw new Error("OCR hat weder einen Titel noch Zutaten erkannt. Bitte schärfere Fotos verwenden und erneut versuchen.");

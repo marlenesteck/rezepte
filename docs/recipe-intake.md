@@ -15,6 +15,8 @@ The intake tool supports two workflows:
 - A clean Git working tree and Git authentication that can push to `origin/main`.
 - Project dependencies including PaddleOCR (`npm install`) and Playwright Chromium
   (`node .\node_modules\playwright\cli.js install chromium`).
+- Internet access on the first OCR run to download PaddleOCR's recognition, layout and
+  orientation models (about 170 MB); subsequent runs use the local model cache.
 - The OneDrive Desktop sync client signed into the Microsoft account that owns the recipe folder.
 - A Microsoft Graph **public client** app registration (personal Microsoft accounts) whose
   Client ID is entered during Configure. Scopes used: `Files.ReadWrite`, `User.Read`,
@@ -74,6 +76,8 @@ OneDrive URL prompt if Graph lookup fails.
   remaining original photos are appended as full-page source images.
 - OCR is automatic (no review UI). Two-column and low-quality photos can still be wrong; PDFs
   are marked as not manually verified. Batches with neither title nor ingredients are refused.
+- The terminal reports the OCR engine and any failed fallback attempts. Tesseract requires both
+  German and English language data for the default `deu+eng` setting.
 - Theme inference is score-based (title weighs more). Uncertain themes use
   `00 · Unklar – bitte prüfen`.
 - Keywords include title and extracted ingredient words so chip search works better.

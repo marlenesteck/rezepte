@@ -57,9 +57,10 @@ async function cleanupTemporary(temporary) {
 async function getPaddleService() {
   if (!paddleServicePromise) {
     paddleServicePromise = (async () => {
-      const { PaddleOcrService, V5_LATIN_MOBILE_MODEL } = await import("ppu-paddle-ocr");
+      const { PaddleOcrService, V6_SMALL_MODEL } = await import("ppu-paddle-ocr");
       const service = new PaddleOcrService({
-        model: V5_LATIN_MOBILE_MODEL,
+        model: V6_SMALL_MODEL,
+        document: { enabled: true, tables: false, formulas: false, textlineOrientation: false },
         debugging: { debug: false, verbose: false },
       });
       await service.initialize();
@@ -71,11 +72,19 @@ async function getPaddleService() {
 
 async function runPaddleOcr(imagePath) {
   const service = await getPaddleService();
-  const absolute = resolve(imagePath);
-  const result = await service.recognize(absolute);
-  const text = String(result?.text || "").trim();
+  const image = await readFile(resolve(imagePath));
+  const bytes = image.buffer.slice(image.byteOffset, image.byteOffset + image.byteLength);
+  const result = await service.recognizeDocument(bytes);
+  const blocks = result.blocks.filter((block) => block.type !== "figure");
+  const text = blocks.flatMap((block) =>
+    block.lines?.length
+      ? block.lines.map((line) => line.map((item) => item.text).join(" "))
+      : [block.text || ""],
+  ).join("\n").trim();
   if (!text) throw new Error("PaddleOCR returned no text.");
-  return text;
+  const title = (blocks.find((block) => block.type === "heading")?.text || "")
+    .replace(/\s*\n\s*/g, " ");
+  return { text, title };
 }
 
 async function runWindowsOcr(imagePath) {
@@ -117,6 +126,9 @@ async function runTesseractOcr(imagePath, { command = "tesseract", language = "d
   if (result.code !== 0) {
     throw new Error(`Tesseract failed (${result.code}): ${result.stderr || result.stdout}`);
   }
+  if (/failed loading language|error opening data file/i.test(result.stderr)) {
+    throw new Error(`Tesseract language data is missing: ${result.stderr}`);
+  }
   if (!result.stdout) throw new Error("Tesseract returned no text.");
   return result.stdout;
 }
@@ -138,10 +150,11 @@ export async function runOcrWithEngine(imagePath, options = {}) {
       if (engine === "windows" && platform() !== "win32") continue;
       if (engine === "tesseract" && options.allowTesseract === false) continue;
       try {
-        const text = await run();
-        return { text, engine };
+        const result = await run();
+        return typeof result === "string" ? { text: result, engine } : { ...result, engine };
       } catch (error) {
         errors.push(`${engine}: ${error.message}`);
+        console.warn(`OCR ${engine} fehlgeschlagen: ${error.message}`);
       }
     }
     throw new Error(`OCR fehlgeschlagen. ${errors.join(" | ")}`);

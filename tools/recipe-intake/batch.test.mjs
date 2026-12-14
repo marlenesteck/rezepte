@@ -172,12 +172,14 @@ test("empty inbox can wait for photos then continue", async () => {
         },
         async ocr() {
           return {
-            text: "Lachsfilet mit Dill\nZutaten:\n1 Filet\nZubereitung:\nBraten.",
+            text: "Zutaten:\n1 Filet\nZubereitung:\nBraten.",
+            title: "Lachsfilet mit Dill",
             engine: "test",
           };
         },
         async generatePdf(recipe, _hero, destination) {
           assert.equal(recipe.theme, 6);
+          assert.equal(recipe.title, "Lachsfilet mit Dill");
           await writeFile(destination, "%PDF-test");
         },
       },
