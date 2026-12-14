@@ -3,7 +3,23 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OneDriveLinkPrompt } from "./onedrive-link.mjs";
+import { OneDriveLinkPrompt, opaqueOneDriveUrl } from "./onedrive-link.mjs";
+
+test("folder paths in OneDrive browser URLs are replaced with the file id", () => {
+  const pasted = "https://onedrive.live.com/my?viewid=b36b287d-d403-48d5-b49b-059cbe5256fc&id=%2Fpersonal%2F0123456789ABCDEF%2FDocuments%2FRezepte%2Ffile.pdf&parent=%2Fpersonal%2F0123456789ABCDEF%2FDocuments%2FRezepte";
+  assert.equal(
+    opaqueOneDriveUrl(pasted),
+    "https://onedrive.live.com/?cid=0123456789ABCDEF&id=123456789ABCDEF!sb36b287dd40348d5b49b059cbe5256fc&ithint=file%2Cpdf"
+  );
+  assert.equal(
+    opaqueOneDriveUrl("https://onedrive.live.com/?id=private-item"),
+    "https://onedrive.live.com/?id=private-item"
+  );
+  assert.throws(
+    () => opaqueOneDriveUrl("https://onedrive.live.com/my?id=%2Fpersonal%2F0123456789ABCDEF%2FDocuments%2Ffile.pdf"),
+    /personal folder path/
+  );
+});
 
 test("OneDrive link prompt accepts private file URLs from the configured sync folder", async () => {
   const directory = await mkdtemp(join(tmpdir(), "recipe-oneDrive-link-test-"));

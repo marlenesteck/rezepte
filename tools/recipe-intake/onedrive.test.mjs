@@ -72,6 +72,13 @@ test("private OneDrive mode uses the authenticated item's HTTPS web URL", async 
   });
   assert.equal(client.configured, true);
   assert.equal(await client.pdfUrl({ id: "item-123", webUrl: "https://onedrive.live.com/private-item" }), "https://onedrive.live.com/private-item");
+  assert.equal(
+    await client.pdfUrl({
+      id: "item-123",
+      webUrl: "https://onedrive.live.com/my?viewid=b36b287d-d403-48d5-b49b-059cbe5256fc&id=%2Fpersonal%2F0123456789ABCDEF%2FDocuments%2Ffile.pdf",
+    }),
+    "https://onedrive.live.com/?cid=0123456789ABCDEF&id=123456789ABCDEF!sb36b287dd40348d5b49b059cbe5256fc&ithint=file%2Cpdf"
+  );
   await assert.rejects(() => client.pdfUrl({ id: "item-123", webUrl: "http://example.test/private" }), /must use HTTPS/);
   assert.deepEqual(requests, []);
 });

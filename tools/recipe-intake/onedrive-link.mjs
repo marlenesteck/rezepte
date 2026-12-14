@@ -13,6 +13,44 @@ function isWithinRoot(root, path) {
       !isAbsolute(pathFromRoot));
 }
 
+const VIEW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RESID = /^([0-9a-f]+)!s([0-9a-f]{32})$/i;
+
+function personalCid(value) {
+  const match = String(value).match(/\/personal\/([0-9a-f]+)\//i);
+  return match ? match[1].toUpperCase() : "";
+}
+
+function padCid(cid) {
+  return cid.toUpperCase().replace(/^0+/, "").padStart(16, "0");
+}
+
+function hasPersonalPath(url) {
+  const blob = [url.pathname, url.searchParams.get("id") || "", url.searchParams.get("parent") || ""].join(" ");
+  return /\/personal\/[0-9a-f]+\//i.test(blob);
+}
+
+function opaqueFileUrl(cid, itemHex) {
+  const normalizedCid = padCid(cid);
+  const id = `${normalizedCid.replace(/^0+/, "")}!s${itemHex.toLowerCase()}`;
+  return `https://onedrive.live.com/?cid=${normalizedCid}&id=${encodeURIComponent(id)}&ithint=file%2Cpdf`;
+}
+
+export function opaqueOneDriveUrl(value) {
+  const url = new URL(String(value || "").trim());
+  if (url.hostname.toLowerCase() !== "onedrive.live.com" || !hasPersonalPath(url)) return url.href;
+  const resid = String(url.searchParams.get("id") || "").match(RESID);
+  const viewId = url.searchParams.get("viewid") || "";
+  const cid = url.searchParams.get("cid") || (resid ? resid[1] : "") || personalCid(
+    `${url.searchParams.get("id") || ""} ${url.searchParams.get("parent") || ""}`
+  );
+  const itemHex = resid ? resid[2] : (VIEW_ID.test(viewId) ? viewId.replaceAll("-", "") : "");
+  if (!/^[0-9A-F]+$/i.test(cid) || !/^[0-9a-f]{32}$/i.test(itemHex)) {
+    throw new Error("The OneDrive URL contains a personal folder path and no file id.");
+  }
+  return opaqueFileUrl(cid, itemHex);
+}
+
 function requireOneDriveUrl(value) {
   let url;
   try {
@@ -27,7 +65,7 @@ function requireOneDriveUrl(value) {
   if (hostname !== "onedrive.live.com" && !hostname.endsWith(".sharepoint.com")) {
     throw new Error("The URL must be a OneDrive file URL.");
   }
-  return url.href;
+  return opaqueOneDriveUrl(url.href);
 }
 
 async function promptForOneDriveUrl(message) {

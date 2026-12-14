@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
+import { opaqueOneDriveUrl } from "./onedrive-link.mjs";
 
 const authRoot = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 const graphRoot = "https://graph.microsoft.com/v1.0";
@@ -340,7 +341,7 @@ export class OneDriveClient {
     if (url.protocol !== "https:") {
       throw new Error("The private OneDrive URL must use HTTPS.");
     }
-    return url.href;
+    return opaqueOneDriveUrl(url.href);
   }
 }
 
