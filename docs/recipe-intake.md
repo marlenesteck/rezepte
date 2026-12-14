@@ -48,8 +48,9 @@ Windows may ask permission to open the external application. The terminal speaks
 runs OCR (PaddleOCR, then Windows OCR, then Tesseract), writes the PDF into the OneDrive sync
 folder, waits until Graph can see the synced file, stores the private `webUrl`, updates
 `data/recipes.json`, and pushes `main`. No URL paste in the happy path.
-The window uses coloured headings and numbered steps; it stays open until Enter is pressed.
-Messages remain readable without colour.
+The window is maximized when the Windows console host permits it. Otherwise, press Windows+Up
+to maximize it manually. It uses coloured headings and numbered steps and stays open until Enter
+is pressed. Messages remain readable without colour.
 
 If the inbox is empty, the tool asks Explorer to open that folder visibly (the terminal stays
 usable); place photos, press Enter in the terminal, and processing continues. If Explorer

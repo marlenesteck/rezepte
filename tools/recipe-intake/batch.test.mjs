@@ -58,6 +58,54 @@ test("Windows launcher reads UTF-8 settings and displays German correctly", {
   }
 });
 
+test("Windows launcher maximizes its own console or displays a fallback warning", {
+  skip: process.platform !== "win32",
+}, () => {
+  const powershell = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const runner = fileURLToPath(new URL("./Process-RecipeIntake.ps1", import.meta.url));
+  const script = `
+    $ErrorActionPreference = "Stop"
+    Microsoft.PowerShell.Utility\\Add-Type -TypeDefinition @'
+      namespace RecipeIntake {
+        public static class ConsoleWindow {
+          public static bool Maximized;
+          public static System.IntPtr GetConsoleWindow() { return new System.IntPtr(1); }
+          public static bool IsWindowVisible(System.IntPtr window) {
+            return System.Environment.GetEnvironmentVariable("TEST_CONSOLE_VISIBLE") == "1";
+          }
+          public static bool ShowWindow(System.IntPtr window, int command) {
+            Maximized = window == new System.IntPtr(1) && command == 3;
+            return true;
+          }
+          public static bool IsZoomed(System.IntPtr window) { return Maximized; }
+        }
+      }
+'@
+    function Add-Type { param($Namespace, $Name, $MemberDefinition) }
+    $source = [System.IO.File]::ReadAllText($env:TEST_RUNNER, [System.Text.Encoding]::UTF8)
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw "Invalid launcher script" }
+    $fn = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq "Maximize-ConsoleWindow" }, $true)
+    if (-not $fn) { throw "Maximize-ConsoleWindow is missing" }
+    . ([ScriptBlock]::Create($fn.Extent.Text.Replace('[Console]::IsOutputRedirected', '$false')))
+    Maximize-ConsoleWindow
+    if ($env:TEST_CONSOLE_VISIBLE -eq "1" -and -not [RecipeIntake.ConsoleWindow]::Maximized) { throw "Window was not maximized" }
+  `;
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  for (const visible of ["1", "0"]) {
+    const result = spawnSync(powershell, ["-NoProfile", "-EncodedCommand", encoded], {
+      encoding: "utf8",
+      env: { ...process.env, TEST_RUNNER: runner, TEST_CONSOLE_VISIBLE: visible },
+      timeout: 30000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const output = result.stdout + result.stderr;
+    if (visible === "0") assert.match(output, /Fenster konnte nicht automatisch maximiert werden/);
+    else assert.doesNotMatch(output, /Fenster konnte nicht automatisch maximiert werden/);
+  }
+});
+
 function git(directory, ...args) {
   return execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
 }

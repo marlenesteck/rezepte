@@ -12,7 +12,35 @@ function Wait-ToClose {
   [void][Console]::ReadLine()
 }
 
+function Maximize-ConsoleWindow {
+  if ([Console]::IsOutputRedirected) { return }
+
+  try {
+    Add-Type -Namespace RecipeIntake -Name ConsoleWindow -MemberDefinition @'
+      [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+      public static extern System.IntPtr GetConsoleWindow();
+      [System.Runtime.InteropServices.DllImport("user32.dll")]
+      public static extern bool IsWindowVisible(System.IntPtr window);
+      [System.Runtime.InteropServices.DllImport("user32.dll")]
+      public static extern bool ShowWindow(System.IntPtr window, int command);
+      [System.Runtime.InteropServices.DllImport("user32.dll")]
+      public static extern bool IsZoomed(System.IntPtr window);
+'@
+    $window = [RecipeIntake.ConsoleWindow]::GetConsoleWindow()
+    if ($window -eq [IntPtr]::Zero -or -not [RecipeIntake.ConsoleWindow]::IsWindowVisible($window)) {
+      throw "Das Konsolenfenster ist nicht direkt erreichbar."
+    }
+    [void][RecipeIntake.ConsoleWindow]::ShowWindow($window, 3)
+    if (-not [RecipeIntake.ConsoleWindow]::IsZoomed($window)) {
+      throw "Windows hat das Fenster nicht maximiert."
+    }
+  } catch {
+    Write-Warning "Fenster konnte nicht automatisch maximiert werden: $($_.Exception.Message) Bitte Windows-Taste + Pfeil nach oben drücken."
+  }
+}
+
 try {
+  Maximize-ConsoleWindow
   Write-Host ""
   Write-Host "========================================" -ForegroundColor Cyan
   Write-Host "       NEUES REZEPT ERSTELLEN" -ForegroundColor Cyan
