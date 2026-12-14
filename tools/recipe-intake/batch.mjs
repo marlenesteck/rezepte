@@ -101,11 +101,11 @@ async function waitForPhotos(inbox, {
   waitForEnter = promptEnter,
   snapshot = snapshotPhotos,
 } = {}) {
-  console.log(`Keine Fotos im Eingangsordner gefunden:\n  ${inbox}`);
-  console.log("Unterstützt: JPG, JPEG, PNG, WEBP, HEIC, HEIF.");
+  console.log("Es sind noch keine Fotos im Eingangsordner.");
+  console.log(`Der Ordner wird geöffnet:\n  ${inbox}`);
   await openFolder(inbox);
-  console.log("Der Eingangsordner wurde geöffnet (Terminal bleibt sichtbar).");
-  await waitForEnter("Fotos hineinlegen, dann Enter drücken … ");
+  console.log("Bitte legen Sie die Fotos hinein. Alle Fotos ergeben zusammen ein Rezept.");
+  await waitForEnter("Danach bitte die Enter-Taste drücken: ");
   return snapshot(inbox);
 }
 
@@ -325,7 +325,7 @@ async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguag
   const engines = [];
   const titles = [];
   for (const [index, photo] of manifest.photos.entries()) {
-    logProgress(`OCR Foto ${index + 1} von ${manifest.photos.length}: ${photo.name}`, index, manifest.photos.length);
+    logProgress(`Foto ${index + 1} von ${manifest.photos.length} lesen`, index, manifest.photos.length);
     const result = await ocr(join(directory, "sources", photo.workingName), {
       command: tesseract,
       language: ocrLanguage,
@@ -339,9 +339,9 @@ async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguag
     }
   }
   if (engines.length) {
-    console.log(`OCR-Engine: ${[...new Set(engines)].join(", ")}`);
+    console.log(`Texterkennung: ${[...new Set(engines)].join(", ")}`);
   }
-  logProgress(`OCR fertig (${manifest.photos.length} Foto${manifest.photos.length === 1 ? "" : "s"})`, manifest.photos.length, manifest.photos.length);
+  logProgress("Fotos gelesen", manifest.photos.length, manifest.photos.length);
   const candidates = texts.map(extractRecipeCandidates);
   const ingredients = uniqueLines(candidates.flatMap((candidate) => candidate.ingredients));
   const instructions = uniqueLines(candidates.flatMap((candidate) => candidate.instructions));
@@ -478,7 +478,7 @@ async function processStages(context, batch, dependencies) {
   const push = dependencies.pushMain || pushMain;
 
   if (!manifest.recipe) {
-    console.log("Schritt 1/5: Text aus den Fotos lesen …");
+    console.log("\n[1 von 5] Fotos lesen");
     manifest.recipe = await buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguage, ocr);
     manifest.pdfFileName = sanitizePdfFilename(manifest.recipe.code, manifest.recipe.title);
     manifest.pdfPath = join(pdfOutput, manifest.pdfFileName);
@@ -487,8 +487,8 @@ async function processStages(context, batch, dependencies) {
     console.log(`Erkannt: ${manifest.recipe.code} · ${manifest.recipe.title}`);
   }
   if (manifest.status === "extracted") {
-    console.log("Schritt 2/5: PDF erzeugen …");
-    logProgress(`PDF ${manifest.pdfFileName}`, 0, 1);
+    console.log("\n[2 von 5] Rezept als PDF erstellen");
+    logProgress("PDF wird erstellt", 0, 1);
     const stagedPdfPath = join(directory, manifest.pdfFileName);
     if (!(await fileExists(stagedPdfPath))) {
       const temporaryPdfPath = `${stagedPdfPath}.tmp`;
@@ -519,18 +519,18 @@ async function processStages(context, batch, dependencies) {
   }
 
   if (manifest.status === "pdf-ready") {
-    console.log("Schritt 3/5: OneDrive-Link ermitteln …");
+    console.log("\n[3 von 5] PDF in OneDrive finden");
     manifest.pdfUrl = await oneDrive.pdfUrl(manifest.pdfPath);
     manifest.status = "url-ready";
     await save();
-    console.log("Privater OneDrive-Link übernommen.");
+    console.log("Privater Link gefunden.");
   }
 
   if (manifest.status === "uploaded" || manifest.status === "url-ready") {
-    console.log("Schritt 4/5: Rezeptindex aktualisieren …");
+    console.log("\n[4 von 5] Rezeptliste ergänzen");
     await checkClean(repoPath, indexPath);
     await writeIndexEntry(indexPath, context.backupsRoot, manifest, manifestPath);
-    console.log("Titel und Suchbegriffe in data/recipes.json eingetragen.");
+    console.log("Rezeptliste vorbereitet.");
   }
 
   if (manifest.status === "index-written") {
@@ -561,12 +561,12 @@ async function processStages(context, batch, dependencies) {
   }
 
   if (manifest.status === "commit-created") {
-    console.log("Schritt 5/5: Nach GitHub veröffentlichen …");
+    console.log("\n[5 von 5] Rezept auf der Webseite veröffentlichen");
     if (!publishEnabled) throw new Error("REZEPTE_GITHUB_PUBLISH=1 setzen, um direkt nach main zu veröffentlichen.");
     await push(repoPath, manifest.commitHash);
     manifest.status = "pushed";
     await save();
-    console.log("Rezeptindex nach GitHub (main) gepusht.");
+    console.log("Rezeptliste veröffentlicht.");
   }
 
   if (manifest.status === "pushed" || manifest.status === "deleting") {
@@ -589,9 +589,10 @@ async function processStages(context, batch, dependencies) {
     manifest.status = "done";
     manifest.completedAt = new Date().toISOString();
     await save();
-    console.log(`Fertig: ${manifest.recipe.code} · ${manifest.recipe.title}`);
+    console.log(`\nFertig: ${manifest.recipe.code} · ${manifest.recipe.title}`);
     console.log(`${deleted} Eingangsfoto${deleted === 1 ? "" : "s"} gelöscht.`);
-    console.log("Die Live-Seite aktualisiert sich, sobald GitHub Pages fertig ist (meist 1–2 Minuten).");
+    console.log("Die Webseite zeigt das Rezept meist nach 1–2 Minuten.");
+    console.log("Bitte prüfen Sie das PDF vor dem Kochen.");
     return { code: manifest.recipe.code, title: manifest.recipe.title, pdfPath: manifest.pdfPath, deleted };
   }
   return { code: manifest.recipe?.code, title: manifest.recipe?.title, status: manifest.status };
@@ -645,7 +646,7 @@ export async function processIncomingBatch(options = {}) {
     if (!publishEnabled) {
       throw new Error("GitHub-Veröffentlichung ist aus. REZEPTE_GITHUB_PUBLISH=1 nach dem Setup setzen.");
     }
-    console.log(`${photos.length} Foto${photos.length === 1 ? "" : "s"} gefunden – werden als ein Rezept verarbeitet.`);
+    console.log(`${photos.length} Foto${photos.length === 1 ? "" : "s"} gefunden. Daraus wird ein Rezept erstellt.`);
     const batch = await findPendingBatch(batchesRoot, photos) || await createBatch(batchesRoot, inbox, photos);
     const context = { repoPath, inbox, indexPath, pdfOutput, backupsRoot, oneDrive, tesseract, ocrLanguage, publishEnabled };
     if (!["index-written", "commit-created"].includes(batch.value.status)) {
@@ -659,7 +660,6 @@ export async function processIncomingBatch(options = {}) {
 }
 
 async function runCli() {
-  console.log("Rezept aus Fotos – automatische Verarbeitung gestartet.");
   try {
     await processIncomingBatch({ waitForPhotos: true });
   } catch (error) {

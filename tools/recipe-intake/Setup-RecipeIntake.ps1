@@ -1,4 +1,4 @@
-param(
+﻿param(
   [switch]$UseDefaults,
   [string]$GraphClientId = $env:REZEPTE_GRAPH_CLIENT_ID
 )

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Position = 0)]
   [string]$Uri
 )
@@ -7,10 +7,18 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 function Wait-ToClose {
-  Read-Host "Enter drücken, um dieses Fenster zu schliessen"
+  Write-Host ""
+  Write-Host -NoNewline "Zum Schliessen bitte die Enter-Taste drücken: " -ForegroundColor Cyan
+  [void][Console]::ReadLine()
 }
 
 try {
+  Write-Host ""
+  Write-Host "========================================" -ForegroundColor Cyan
+  Write-Host "       NEUES REZEPT ERSTELLEN" -ForegroundColor Cyan
+  Write-Host "========================================" -ForegroundColor Cyan
+  Write-Host ""
+
   if ($Uri -notmatch "^rezepte-intake://process/?$") {
     throw "Ungültige Anfrage für die Rezeptverarbeitung."
   }
@@ -21,7 +29,7 @@ try {
   if (-not (Test-Path $settingsPath)) {
     throw "Rezeptverarbeitung ist nicht eingerichtet. Bitte tools\recipe-intake\Configure-RecipeIntake.ps1 ausführen."
   }
-  . $settingsPath
+  . ([ScriptBlock]::Create([System.IO.File]::ReadAllText($settingsPath, [System.Text.Encoding]::UTF8)))
 
   $node = Get-Command "node.exe" -ErrorAction SilentlyContinue
   if (-not $node) { $node = Get-Command "node" -ErrorAction SilentlyContinue }
@@ -58,22 +66,27 @@ try {
     throw "OneDrive-Ausgabe oder GitHub-Veröffentlichung unvollständig. Configure-RecipeIntake.ps1 erneut ausführen."
   }
 
-  Write-Host "Starte automatische Rezeptverarbeitung"
-  Write-Host "Eingangsordner: $env:REZEPTE_INBOX"
+  Write-Host "Ihre Fotos werden jetzt verarbeitet." -ForegroundColor White
+  Write-Host "Bitte warten Sie. Das kann einige Minuten dauern."
   Write-Host ""
   & $node.Source (Join-Path $repoRoot "tools\recipe-intake\batch.mjs")
   $batchExitCode = $LASTEXITCODE
   if ($batchExitCode -ne 0) {
-    Write-Host "Die Verarbeitung ist fehlgeschlagen. Details oben lesen, dann erneut versuchen." -ForegroundColor Red
+    Write-Host ""
+    Write-Host "NICHT ABGESCHLOSSEN" -ForegroundColor Red
+    Write-Host "Bitte die Fehlermeldung oben beachten und Hilfe holen."
     Wait-ToClose
     exit $batchExitCode
   }
-  Write-Host "Verarbeitung abgeschlossen."
+  Write-Host ""
+  Write-Host "VORGANG ABGESCHLOSSEN" -ForegroundColor Green
   Wait-ToClose
   exit 0
 } catch {
-  Write-Host "FEHLER: $($_.Exception.Message)" -ForegroundColor Red
-  Write-Host "Batch-Status oben prüfen, bevor Fotos geändert oder erneut gestartet wird."
+  Write-Host ""
+  Write-Host "NICHT ABGESCHLOSSEN" -ForegroundColor Red
+  Write-Host "Fehler: $($_.Exception.Message)"
+  Write-Host "Bitte Hilfe holen, bevor Sie erneut starten."
   Wait-ToClose
   exit 1
 }

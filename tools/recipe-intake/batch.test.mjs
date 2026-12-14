@@ -1,10 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { processIncomingBatch } from "./batch.mjs";
+
+test("Windows launcher reads UTF-8 settings and displays German correctly", {
+  skip: process.platform !== "win32",
+}, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "recipe-launcher-test-"));
+  try {
+    const settingsDirectory = join(directory, "Rezepte");
+    await mkdir(settingsDirectory);
+    await writeFile(join(settingsDirectory, "recipe-intake-settings.ps1"), [
+      "Write-Host 'Prüfung: äöü'",
+      `$env:REZEPTE_GRAPH_TOKEN_PATH = '${join(directory, "missing-token.json").replaceAll("'", "''")}'`,
+    ].join("\n"), "utf8");
+    const powershell = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const runner = fileURLToPath(new URL("./Process-RecipeIntake.ps1", import.meta.url));
+    const result = spawnSync(powershell, [
+      "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", runner, "rezepte-intake://process",
+    ], { encoding: "utf8", input: "\r\n", env: { ...process.env, APPDATA: directory }, timeout: 30000 });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stdout, /Prüfung: äöü/);
+    assert.match(result.stdout, /Enter-Taste drücken/);
+    assert.equal((result.stdout.match(/Enter-Taste drücken/g) || []).length, 1);
+    assert.doesNotMatch(result.stdout, /Ã|�/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 function git(directory, ...args) {
   return execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
