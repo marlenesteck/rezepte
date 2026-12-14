@@ -1,11 +1,36 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { processIncomingBatch } from "./batch.mjs";
+import { openInboxFolder, processIncomingBatch } from "./batch.mjs";
+
+test("requests a visible Windows Explorer window for the inbox and reports launch errors", async () => {
+  const inbox = "C:\\Rezepte, Weine & Restaurants\\Incoming";
+  let detached = false;
+  const launch = (command, args, options) => {
+    assert.equal(command, "explorer.exe");
+    assert.deepEqual(args, ["/n,", inbox]);
+    assert.equal(options.detached, true);
+    assert.notEqual(options.windowsHide, true);
+    const child = new EventEmitter();
+    child.unref = () => { detached = true; };
+    queueMicrotask(() => child.emit("spawn"));
+    return child;
+  };
+  await openInboxFolder(inbox, { platformName: "win32", launch });
+  assert.equal(detached, true);
+
+  const failedLaunch = () => {
+    const child = new EventEmitter();
+    queueMicrotask(() => child.emit("error", new Error("Explorer fehlt")));
+    return child;
+  };
+  await assert.rejects(openInboxFolder(inbox, { platformName: "win32", launch: failedLaunch }), /Explorer fehlt/);
+});
 
 test("Windows launcher reads UTF-8 settings and displays German correctly", {
   skip: process.platform !== "win32",
@@ -165,7 +190,7 @@ test("batch reports an empty incoming folder without requiring OneDrive setup", 
   }
 });
 
-test("empty inbox can wait for photos then continue", async () => {
+test("empty inbox can wait for photos and continue after an Explorer launch failure", async () => {
   const directory = await mkdtemp(join(tmpdir(), "recipe-wait-batch-test-"));
   const { repository, indexPath } = await createRepository(directory);
   const intakeRoot = join(directory, "intake");
@@ -193,6 +218,7 @@ test("empty inbox can wait for photos then continue", async () => {
       dependencies: {
         async openInboxFolder() {
           opened += 1;
+          throw Object.assign(new Error("Explorer fehlt"), { code: "ENOENT", syscall: "spawn explorer.exe" });
         },
         async waitForEnter() {
           await writeFile(join(inbox, "later.jpg"), "photo");

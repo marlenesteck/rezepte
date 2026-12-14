@@ -51,8 +51,10 @@ folder, waits until Graph can see the synced file, stores the private `webUrl`, 
 The window uses coloured headings and numbered steps; it stays open until Enter is pressed.
 Messages remain readable without colour.
 
-If the inbox is empty, Explorer opens that folder (terminal stays usable); place photos, press
-Enter, and processing continues.
+If the inbox is empty, the tool asks Explorer to open that folder visibly (the terminal stays
+usable); place photos, press Enter in the terminal, and processing continues. If Explorer
+cannot be opened or is not visible, press Windows+E and open the folder path printed in the
+terminal.
 
 Supabase is not changed; it remains ratings-only. New recipes appear from `data/recipes.json`
 after GitHub Pages refreshes.
@@ -67,7 +69,8 @@ OneDrive URL prompt if Graph lookup fails.
    terminal opens.
 3. Confirm PDF appears in the OneDrive recipe folder and the live site shows the new code/title
    with a working PDF link after Pages deploys.
-4. Empty-inbox check: remove photos, click again, confirm Explorer opens, add a photo, press Enter.
+4. Empty-inbox check: with another Explorer window already open, leave Incoming empty and click
+   again. Confirm Explorer visibly displays Incoming, add a photo, and press Enter in the terminal.
 5. Optional: confirm an Apéro snack (Brioche + Lachsrogen) vs a fish main (Lachsfilet) lands in
    themes 1 vs 6.
 

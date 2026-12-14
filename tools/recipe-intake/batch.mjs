@@ -82,18 +82,20 @@ async function promptEnter(message) {
   }
 }
 
-export async function openInboxFolder(inbox) {
-  if (platform() === "win32") {
-    spawn("explorer.exe", [inbox], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    }).unref();
-    return;
+export async function openInboxFolder(inbox, { platformName = platform(), launch = spawn } = {}) {
+  const command = platformName === "win32" ? "explorer.exe" : platformName === "darwin" ? "open" : null;
+  if (!command) {
+    throw Object.assign(new Error("Das automatische Öffnen wird auf diesem System nicht unterstützt."), {
+      code: "ERR_INBOX_OPEN_UNSUPPORTED",
+    });
   }
-  if (platform() === "darwin") {
-    spawn("open", [inbox], { detached: true, stdio: "ignore" }).unref();
-  }
+  const args = platformName === "win32" ? ["/n,", inbox] : [inbox];
+  const child = launch(command, args, { detached: true, stdio: "ignore" });
+  await new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("spawn", resolve);
+  });
+  child.unref();
 }
 
 async function waitForPhotos(inbox, {
@@ -103,7 +105,15 @@ async function waitForPhotos(inbox, {
 } = {}) {
   console.log("Es sind noch keine Fotos im Eingangsordner.");
   console.log(`Der Ordner wird geöffnet:\n  ${inbox}`);
-  await openFolder(inbox);
+  try {
+    await openFolder(inbox);
+  } catch (error) {
+    if (error?.code !== "ERR_INBOX_OPEN_UNSUPPORTED" && !error?.syscall?.startsWith("spawn ")) throw error;
+    console.error(`Der Ordner konnte nicht automatisch geöffnet werden: ${error.message}`);
+  }
+  console.log(platform() === "win32"
+    ? "Falls kein Fenster erscheint: Windows-Taste + E drücken und den obigen Pfad öffnen."
+    : "Falls kein Fenster erscheint: Den obigen Pfad im Dateimanager öffnen.");
   console.log("Bitte legen Sie die Fotos hinein. Alle Fotos ergeben zusammen ein Rezept.");
   await waitForEnter("Danach bitte die Enter-Taste drücken: ");
   return snapshot(inbox);
