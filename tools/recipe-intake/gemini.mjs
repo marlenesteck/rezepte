@@ -3,7 +3,16 @@
 // to the local OCR, so the intake never depends on this service.
 
 const endpoint = "https://generativelanguage.googleapis.com/v1beta";
-const DEFAULT_MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest"];
+// Measured on the test photos: these read every word correctly; the lite models drop or garble
+// sentences, so they come last. The aliases keep working when model names change.
+const DEFAULT_MODELS = [
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash",
+  "gemini-flash-latest",
+  "gemini-3.1-flash-lite",
+  "gemini-flash-lite-latest",
+];
 
 const SYSTEM = [
   "Du bist ein genauer Abschreiber für Schweizer Rezepte aus Zeitschriften und Zeitungen.",
@@ -52,7 +61,8 @@ async function generate({ apiKey, model, images, fetchImpl, timeoutMs, retryDela
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.ok) return response.json();
-    const retryable = response.status === 429 || response.status >= 500;
+    // A rate limit (429) is per model, so the next model is tried at once; only overload is retried.
+    const retryable = response.status >= 500;
     if (!retryable || attempt >= retryDelaysMs.length) {
       const detail = (await response.text().catch(() => "")).slice(0, 300);
       const error = new Error(`Gemini ${response.status}: ${detail}`);
@@ -107,7 +117,7 @@ export async function readRecipeWithGemini(image, {
   models = DEFAULT_MODELS,
   fetchImpl = fetch,
   timeoutMs = 120_000,
-  retryDelaysMs = [4_000, 15_000, 40_000],
+  retryDelaysMs = [3_000, 10_000],
 } = {}) {
   if (!apiKey) throw new Error("Kein Gemini-API-Schlüssel eingerichtet.");
   let lastError;

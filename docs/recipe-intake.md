@@ -27,8 +27,11 @@ The intake tool supports two workflows:
   servings, ingredients and steps directly. It runs in Google's cloud, so it adds no load to the
   laptop. The photo is sent to Google, and on the free tier Google may use it to improve its
   products. The free tier is rate-limited (a few recipes at a time is fine).
-  `REZEPTE_GEMINI_MODEL` (comma-separated) overrides the default models
-  `gemini-flash-latest`, `gemini-flash-lite-latest`.
+  `REZEPTE_GEMINI_MODEL` (comma-separated) overrides the default model order
+  (`gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.5-flash`, `gemini-flash-latest`, then the
+  weaker lite models). On the four test photos the first three read every word correctly in
+  8–26 seconds; the lite models dropped or garbled sentences. If a model is overloaded or its
+  free quota is used up, the next one is tried automatically.
 - Local fallback, used automatically without a key, without internet or when Gemini fails:
   PaddleOCR combined with the free on-device reader (Apple Vision on a Mac, Windows OCR on
   Mum's laptop) so fractions and units survive, then Tesseract (optional, last resort). Windows

@@ -28,18 +28,23 @@ test("Gemini reply becomes a recipe with Swiss spelling and a plain serving coun
   assert.throws(() => recipeFromGemini({ candidates: [{ content: { parts: [{ text: "Entschuldigung" }] } }] }), /lesbare Antwort/);
 });
 
-test("Gemini retries a rate limit, then falls back to the next model", async () => {
+test("Gemini retries an overload, moves on at once after a rate limit and stops when all models fail", async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, key: init.headers["x-goog-api-key"] });
-    if (calls.length === 1) return failure(429);
-    if (url.includes("gemini-flash-latest")) return failure(429);
+    if (calls.length === 1) return failure(503);
+    if (url.includes("a-model")) return failure(429);
     return okResponse(recipe);
   };
-  const result = await readRecipeWithGemini(Buffer.from("x"), { apiKey: "KEY", fetchImpl, retryDelaysMs: [1] });
-  assert.equal(result.model, "gemini-flash-lite-latest");
+  const result = await readRecipeWithGemini(Buffer.from("x"), {
+    apiKey: "KEY", fetchImpl, retryDelaysMs: [1], models: ["a-model", "b-model"],
+  });
+  assert.equal(result.model, "b-model");
   assert.equal(calls.length, 3);
   assert.ok(calls.every((call) => call.key === "KEY"));
+  await assert.rejects(() => readRecipeWithGemini(Buffer.from("x"), {
+    apiKey: "KEY", fetchImpl: async () => failure(429), retryDelaysMs: [], models: ["a", "b"],
+  }), /Gemini 429/);
 });
 
 test("Gemini stops at once when the key is rejected", async () => {
