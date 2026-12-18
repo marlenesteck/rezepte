@@ -97,7 +97,9 @@ try {
   Write-Host "Ihre Fotos werden jetzt verarbeitet." -ForegroundColor White
   Write-Host "Bitte warten Sie. Das kann einige Minuten dauern."
   Write-Host ""
-  & $node.Source (Join-Path $repoRoot "tools\recipe-intake\batch.mjs")
+  # Node gets no console input, so it cannot change the console/mouse mode.
+  $batchScript = Join-Path $repoRoot "tools\recipe-intake\batch.mjs"
+  $null | & $node.Source $batchScript
   $batchExitCode = $LASTEXITCODE
   if ($batchExitCode -ne 0) {
     Write-Host ""

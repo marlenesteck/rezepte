@@ -273,7 +273,7 @@ test("empty inbox can wait for photos and continue after an Explorer launch fail
         },
         async ocr() {
           return {
-            text: "Zutaten:\n1 Filet\nZubereitung:\nBraten.",
+            text: "Zutaten:\n1 Filet\n2 Scheiben Brot\nZubereitung:\nBraten.",
             title: "Lachsfilet mit Dill",
             engine: "test",
           };

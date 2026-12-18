@@ -82,7 +82,7 @@ es ~~ Pfeffer |
 1.Gemüse schneiden.
 2. Öl erhitzen.`), {
     title: "Creamy Karotten-Pasta",
-    ingredients: ["400 gKarotten", "2EL Öl", "2,5 dl Milch", "Pfeffer"],
+    ingredients: ["400 gKarotten", "2 EL Öl", "2,5 dl Milch", "Pfeffer"],
     instructions: ["Gemüse schneiden.", "Öl erhitzen."],
     servings: "4",
   });

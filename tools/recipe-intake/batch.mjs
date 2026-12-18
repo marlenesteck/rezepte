@@ -24,6 +24,8 @@ import {
   commitIndexToMain,
   getMainHeadIndex,
   pushMain,
+  syncMainWithRemote,
+  explainGitError,
 } from "./publisher.mjs";
 import { OneDriveLinkPrompt } from "./onedrive-link.mjs";
 import { OneDriveSyncUrlResolver } from "./onedrive.mjs";
@@ -358,10 +360,11 @@ async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguag
   const title = inferRecipeTitle(titles) ||
     inferRecipeTitle(texts, candidates.find((candidate) => candidate.title)?.title || "");
   const theme = inferTheme({ title, body: texts.join("\n") });
-  if (!title && !ingredients.some((line) => !line.startsWith("## "))) {
-    throw new Error("OCR hat weder einen Titel noch Zutaten erkannt. Bitte schärfere Fotos verwenden und erneut versuchen.");
+  const realIngredients = ingredients.filter((line) => !line.startsWith("## "));
+  if (title.replace(/[^\p{L}]/gu, "").length < 3 || realIngredients.length < 2 || !instructions.length) {
+    throw new Error("OCR hat kein vollständiges Rezept erkannt (Titel, mindestens 2 Zutaten und Zubereitung nötig). Es wurde nichts veröffentlicht. Bitte schärfere Fotos verwenden und erneut versuchen.");
   }
-  const resolvedTitle = title || "Unbenanntes Rezept";
+  const resolvedTitle = title;
   const index = JSON.parse(await readFile(indexPath, "utf8"));
   const code = nextRecipeCode(index.recipes, theme);
   return {
@@ -486,6 +489,7 @@ async function processStages(context, batch, dependencies) {
   const checkClean = dependencies.assertMainWorkingTreeClean || assertMainWorkingTreeClean;
   const commitIndex = dependencies.commitIndexToMain || commitIndexToMain;
   const push = dependencies.pushMain || pushMain;
+  const syncMain = dependencies.syncMainWithRemote || syncMainWithRemote;
 
   if (!manifest.recipe) {
     console.log("\n[1 von 5] Fotos lesen");
@@ -539,6 +543,7 @@ async function processStages(context, batch, dependencies) {
   if (manifest.status === "uploaded" || manifest.status === "url-ready") {
     console.log("\n[4 von 5] Rezeptliste ergänzen");
     await checkClean(repoPath, indexPath);
+    await syncMain(repoPath, indexPath);
     await writeIndexEntry(indexPath, context.backupsRoot, manifest, manifestPath);
     console.log("Rezeptliste vorbereitet.");
   }
@@ -573,7 +578,7 @@ async function processStages(context, batch, dependencies) {
   if (manifest.status === "commit-created") {
     console.log("\n[5 von 5] Rezept auf der Webseite veröffentlichen");
     if (!publishEnabled) throw new Error("REZEPTE_GITHUB_PUBLISH=1 setzen, um direkt nach main zu veröffentlichen.");
-    await push(repoPath, manifest.commitHash);
+    manifest.commitHash = (await push(repoPath, manifest.commitHash)) || manifest.commitHash;
     manifest.status = "pushed";
     await save();
     console.log("Rezeptliste veröffentlicht.");
@@ -673,7 +678,7 @@ async function runCli() {
   try {
     await processIncomingBatch({ waitForPhotos: true });
   } catch (error) {
-    console.error(`FEHLER: ${error.message}`);
+    console.error(`FEHLER: ${explainGitError(error)}`);
     process.exitCode = 1;
   }
 }

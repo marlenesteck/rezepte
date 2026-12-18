@@ -230,7 +230,53 @@ export function extractRecipeCandidates(ocrText) {
       .map((line) => stepMatch(line)?.[1]?.trim() || "")
       .filter(Boolean);
   }
-  return { title, ingredients, instructions, servings };
+  return {
+    title,
+    ingredients: mergeIngredientLines(ingredients),
+    instructions: mergeInstructionLines(instructions
+      .map((line) => line.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu, "").trim())
+      .filter((line) => !advertisingLine.test(line))),
+    servings,
+  };
+}
+
+const advertisingLine = /fooby|betty\s*bossi|qr-?code|zusammenarbeit|\bwww\.|https?:\/\/|rezepte für jeden tag|direkt zum rezept|^[^\p{L}]*$/iu;
+
+function normalizeAmount(line) {
+  return line
+    .replace(/^(\d+)\s*\/\s*2(?=\s|\p{L}|$)/u, "½")
+    .replace(/^(\d+(?:[.,]\d+)?)(?=\p{L})/u, "$1 ")
+    .replace(/^½(?=\p{L})/u, "½ ");
+}
+
+// Photos wrap text, so a line that continues the previous one is appended to it.
+function mergeIngredientLines(lines) {
+  const quantityWord = /^(?:wenig|etwas|einige|nach|ca|evtl|ein|eine|einen|prise|bund|handvoll|zum|zur|nur)\b/i;
+  const merged = [];
+  for (const line of lines) {
+    const previous = merged.at(-1);
+    const continues = previous && !previous.startsWith("## ") && !line.startsWith("## ") &&
+      (/^\(/.test(line) || (/^\p{Ll}/u.test(line) && !quantityWord.test(line)) || /,$/.test(previous));
+    if (continues) merged[merged.length - 1] = `${previous} ${line}`;
+    else merged.push(line.startsWith("## ") ? line : normalizeAmount(line));
+  }
+  return merged;
+}
+
+function mergeInstructionLines(lines) {
+  const startsStep = /^(?:\d+[.)]|[-•*])\s|^\p{Lu}[\p{L}\s-]{2,25}:/u;
+  const merged = [];
+  for (const line of lines) {
+    const previous = merged.at(-1);
+    if (previous && !startsStep.test(line) && !/[.!?]$/.test(previous)) {
+      merged[merged.length - 1] = /\p{L}-$/u.test(previous) && /^\p{Ll}/u.test(line)
+        ? `${previous.slice(0, -1)}${line}`
+        : `${previous} ${line}`;
+    } else {
+      merged.push(line);
+    }
+  }
+  return merged;
 }
 
 export function nextRecipeCode(recipes, theme) {
