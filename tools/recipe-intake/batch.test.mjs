@@ -128,6 +128,43 @@ test("Windows launcher maximizes its own console or displays a fallback warning"
   }
 });
 
+test("Windows launcher disables quick edit and mouse input in Windows PowerShell 5.1", {
+  skip: process.platform !== "win32",
+}, () => {
+  const powershell = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const runner = fileURLToPath(new URL("./Process-RecipeIntake.ps1", import.meta.url));
+  const script = `
+    $ErrorActionPreference = "Stop"
+    $source = [System.IO.File]::ReadAllText($env:TEST_RUNNER, [System.Text.Encoding]::UTF8)
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw "Invalid launcher script" }
+    foreach ($name in @("Initialize-ConsoleInput", "Get-ListeningConsoleMode")) {
+      $fn = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+      if (-not $fn) { throw "$name is missing" }
+      . ([ScriptBlock]::Create($fn.Extent.Text))
+    }
+    if (-not (Initialize-ConsoleInput)) { throw "Console input binding did not compile" }
+    $cases = @(
+      @(0x01F7, 0x01A7),
+      @(0x0007, 0x0087),
+      @(0x0000, 0x0080)
+    )
+    foreach ($case in $cases) {
+      $result = Get-ListeningConsoleMode $case[0]
+      if ($result -isnot [uint32]) { throw "Expected UInt32, got $($result.GetType().FullName)" }
+      if ($result -ne $case[1]) { throw "Mode $($case[0]) became $result instead of $($case[1])" }
+    }
+  `;
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const result = spawnSync(powershell, ["-NoProfile", "-EncodedCommand", encoded], {
+    encoding: "utf8",
+    env: { ...process.env, TEST_RUNNER: runner },
+    timeout: 30000,
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 function git(directory, ...args) {
   return execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
 }

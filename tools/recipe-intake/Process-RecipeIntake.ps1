@@ -52,6 +52,14 @@ function Get-ConsoleInputMode {
   }
 }
 
+function Get-ListeningConsoleMode {
+  param([uint32]$Mode)
+  # Keep extended flags (0x0080). Clear quick edit (0x0040) and mouse input (0x0010).
+  # [uint32]::MaxValue, not [uint32]0xFFFFFFFF: Windows PowerShell 5.1 reads that
+  # hex literal as Int32 -1 and cannot convert it to UInt32.
+  return [uint32](($Mode -bor [uint32]0x0080) -band ([uint32]::MaxValue -bxor [uint32]0x0050))
+}
+
 function Maximize-ConsoleWindow {
   if ([Console]::IsOutputRedirected) { return }
 
@@ -141,8 +149,7 @@ try {
   $batchScript = Join-Path $repoRoot "tools\recipe-intake\batch.mjs"
   $consoleMode = Get-ConsoleInputMode
   if ($null -ne $consoleMode) {
-    # Keep extended flags (0x0080). Clear quick edit (0x0040) and mouse input (0x0010).
-    $listening = [uint32](($consoleMode -bor 0x0080) -band ([uint32]0xFFFFFFFF -bxor [uint32]0x0050))
+    $listening = Get-ListeningConsoleMode $consoleMode
     Set-ConsoleInputMode $listening | Out-Null
   }
   try {
