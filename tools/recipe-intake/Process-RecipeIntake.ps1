@@ -88,6 +88,15 @@ function Maximize-ConsoleWindow {
 }
 
 try {
+  # A click in this window must not start a text selection: that pauses the
+  # script and keeps the mouse, so other programs cannot be clicked. Keep
+  # quick edit and mouse input off for the whole lifetime of the window,
+  # including startup, error messages and the close prompt.
+  $consoleMode = Get-ConsoleInputMode
+  if ($null -ne $consoleMode) {
+    $listening = Get-ListeningConsoleMode $consoleMode
+    Set-ConsoleInputMode $listening | Out-Null
+  }
   Maximize-ConsoleWindow
   Write-Host ""
   Write-Host "  Rezept" -ForegroundColor Cyan
@@ -143,21 +152,9 @@ try {
   Write-Host "  Fotos werden gelesen. Das kann einige Minuten dauern."
   Write-Host "  Das Fenster bleibt bedienbar. Andere Programme können nach vorn geholt werden."
   Write-Host ""
-  # A click in this window must not start a text selection: that pauses the
-  # script and keeps the mouse, so the browser cannot come forward. Node gets
-  # no console input, so it cannot turn that mouse mode back on.
   $batchScript = Join-Path $repoRoot "tools\recipe-intake\batch.mjs"
-  $consoleMode = Get-ConsoleInputMode
-  if ($null -ne $consoleMode) {
-    $listening = Get-ListeningConsoleMode $consoleMode
-    Set-ConsoleInputMode $listening | Out-Null
-  }
-  try {
-    $null | & $node.Source $batchScript
-    $batchExitCode = $LASTEXITCODE
-  } finally {
-    if ($null -ne $consoleMode) { Set-ConsoleInputMode $consoleMode | Out-Null }
-  }
+  $null | & $node.Source $batchScript
+  $batchExitCode = $LASTEXITCODE
   if ($batchExitCode -ne 0) {
     Write-Host ""
     Write-Host "  Nicht abgeschlossen." -ForegroundColor Red
