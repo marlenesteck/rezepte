@@ -36,10 +36,13 @@ test("Gemini retries an overload, moves on at once after a rate limit and stops 
     if (url.includes("a-model")) return failure(429);
     return okResponse(recipe);
   };
+  const seen = [];
   const result = await readRecipeWithGemini(Buffer.from("x"), {
     apiKey: "KEY", fetchImpl, retryDelaysMs: [1], models: ["a-model", "b-model"],
+    onModel: (model) => seen.push(model),
   });
   assert.equal(result.model, "b-model");
+  assert.deepEqual(seen, ["a-model", "b-model"]);
   assert.equal(calls.length, 3);
   assert.ok(calls.every((call) => call.key === "KEY"));
   await assert.rejects(() => readRecipeWithGemini(Buffer.from("x"), {
@@ -66,11 +69,14 @@ test("OCR uses Gemini when a key is set and falls back to local reading when it 
     "base64",
   ));
   try {
+    const readers = [];
     const viaGemini = await runOcrWithEngine(imagePath, {
       geminiApiKey: "KEY",
       fetchImpl: async () => okResponse({ ...recipe, unsicher: [] }),
+      onReader: (event) => readers.push(event.model),
     });
     assert.match(viaGemini.engine, /^gemini/);
+    assert.ok(readers.includes("gemini-4-hydrogen"));
     assert.equal(viaGemini.recipe.title, "Lebkuchen-Panna cotta");
     assert.equal(viaGemini.title, "Lebkuchen-Panna cotta");
 

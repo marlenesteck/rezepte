@@ -118,10 +118,12 @@ export async function readRecipeWithGemini(image, {
   fetchImpl = fetch,
   timeoutMs = 120_000,
   retryDelaysMs = [3_000, 10_000],
+  onModel,
 } = {}) {
   if (!apiKey) throw new Error("Kein Gemini-API-Schlüssel eingerichtet.");
   let lastError;
   for (const model of models) {
+    onModel?.(model);
     try {
       const payload = await generate({ apiKey, model, images: [image], fetchImpl, timeoutMs, retryDelaysMs });
       return { recipe: recipeFromGemini(payload), model };

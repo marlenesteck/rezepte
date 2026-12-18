@@ -6,7 +6,29 @@ import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openInboxFolder, processIncomingBatch } from "./batch.mjs";
+import { createProgress, openInboxFolder, processIncomingBatch } from "./batch.mjs";
+
+test("progress names the reader and rewrites the line while a photo is still reading", () => {
+  const chunks = [];
+  const stream = { isTTY: true, write: (chunk) => { chunks.push(chunk); return true; } };
+  const progress = createProgress(stream);
+  progress.show(1, "Foto 1/1 · gemini-3.5-flash", { hold: true });
+  progress.show(1, "Foto 1/1 · gemini-3.8-flash", { hold: true });
+  progress.show(1, "Foto 1/1 · paddle+windows");
+  progress.show(1, "05-075 · Chateaubriand", { done: true });
+  const text = chunks.join("");
+  assert.match(text, /Foto 1\/1 · gemini-3\.5-flash/);
+  assert.match(text, /Foto 1\/1 · gemini-3\.8-flash/);
+  assert.match(text, /Foto 1\/1 · paddle\+windows/);
+  assert.match(text, /05-075 · Chateaubriand\n$/);
+  assert.match(text, /\r\x1b\[2K/);
+
+  const plain = [];
+  createProgress({ isTTY: false, write: (chunk) => plain.push(chunk) })
+    .show(2, "im OneDrive-Ordner", { done: true });
+  assert.equal(plain.length, 1);
+  assert.match(plain[0], /^ {2}●●··· {2}PDF {7}im OneDrive-Ordner\n$/);
+});
 
 test("requests a visible Windows Explorer window for the inbox and reports launch errors", async () => {
   const inbox = "C:\\Rezepte, Weine & Restaurants\\Incoming";

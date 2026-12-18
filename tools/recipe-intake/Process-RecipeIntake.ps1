@@ -42,9 +42,7 @@ function Maximize-ConsoleWindow {
 try {
   Maximize-ConsoleWindow
   Write-Host ""
-  Write-Host "========================================" -ForegroundColor Cyan
-  Write-Host "       NEUES REZEPT ERSTELLEN" -ForegroundColor Cyan
-  Write-Host "========================================" -ForegroundColor Cyan
+  Write-Host "  Rezept" -ForegroundColor Cyan
   Write-Host ""
 
   if ($Uri -notmatch "^rezepte-intake://process/?$") {
@@ -94,8 +92,7 @@ try {
     throw "OneDrive-Ausgabe oder GitHub-Veröffentlichung unvollständig. Configure-RecipeIntake.ps1 erneut ausführen."
   }
 
-  Write-Host "Ihre Fotos werden jetzt verarbeitet." -ForegroundColor White
-  Write-Host "Bitte warten Sie. Das kann einige Minuten dauern."
+  Write-Host "  Fotos werden gelesen. Das kann einige Minuten dauern."
   Write-Host ""
   # Node gets no console input, so it cannot change the console/mouse mode.
   $batchScript = Join-Path $repoRoot "tools\recipe-intake\batch.mjs"
@@ -103,20 +100,18 @@ try {
   $batchExitCode = $LASTEXITCODE
   if ($batchExitCode -ne 0) {
     Write-Host ""
-    Write-Host "NICHT ABGESCHLOSSEN" -ForegroundColor Red
-    Write-Host "Bitte die Fehlermeldung oben beachten und Hilfe holen."
+    Write-Host "  Nicht abgeschlossen." -ForegroundColor Red
+    Write-Host "  Bitte die Meldung oben beachten."
     Wait-ToClose
     exit $batchExitCode
   }
-  Write-Host ""
-  Write-Host "VORGANG ABGESCHLOSSEN" -ForegroundColor Green
   Wait-ToClose
   exit 0
 } catch {
   Write-Host ""
-  Write-Host "NICHT ABGESCHLOSSEN" -ForegroundColor Red
-  Write-Host "Fehler: $($_.Exception.Message)"
-  Write-Host "Bitte Hilfe holen, bevor Sie erneut starten."
+  Write-Host "  Nicht abgeschlossen." -ForegroundColor Red
+  Write-Host "  Fehler: $($_.Exception.Message)"
+  Write-Host "  Bitte Hilfe holen, bevor Sie erneut starten."
   Wait-ToClose
   exit 1
 }
