@@ -77,6 +77,32 @@ test("OCR uses Gemini when a key is set and falls back to local reading when it 
     });
     assert.match(viaGemini.engine, /^gemini/);
     assert.ok(readers.includes("gemini-4-hydrogen"));
+
+    const waited = [];
+    let release = () => {};
+    const gate = new Promise((resolve) => { release = resolve; });
+    const reading = runOcrWithEngine(imagePath, {
+      geminiApiKey: "KEY",
+      geminiModels: ["slow-model"],
+      clockMs: 20,
+      retryDelaysMs: [],
+      fetchImpl: async () => {
+        await gate;
+        return okResponse(recipe);
+      },
+      onReader: (event) => waited.push(event.model),
+    });
+    try {
+      const deadline = Date.now() + 15000;
+      while (!waited.includes("slow-model") && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.ok(waited.some((model) => /^slow-model · \d+:\d{2}$/.test(model)));
+    } finally {
+      release();
+    }
+    assert.equal((await reading).engine, "gemini (slow-model)");
     assert.equal(viaGemini.recipe.title, "Lebkuchen-Panna cotta");
     assert.equal(viaGemini.title, "Lebkuchen-Panna cotta");
 

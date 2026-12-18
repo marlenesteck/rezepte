@@ -12,6 +12,46 @@ function Wait-ToClose {
   [void][Console]::ReadLine()
 }
 
+function Initialize-ConsoleInput {
+  if ("RecipeIntake.ConsoleInput" -as [type]) { return $true }
+  try {
+    Add-Type -Namespace RecipeIntake -Name ConsoleInput -MemberDefinition @'
+      [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+      public static extern System.IntPtr GetStdHandle(int handle);
+      [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+      public static extern bool GetConsoleMode(System.IntPtr handle, out uint mode);
+      [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+      public static extern bool SetConsoleMode(System.IntPtr handle, uint mode);
+'@
+    return $true
+  } catch {
+    return $false
+  }
+}
+
+function Set-ConsoleInputMode {
+  param([uint32]$Mode)
+  if ([Console]::IsInputRedirected -or -not (Initialize-ConsoleInput)) { return $false }
+  try {
+    $handle = [RecipeIntake.ConsoleInput]::GetStdHandle(-10)
+    return [RecipeIntake.ConsoleInput]::SetConsoleMode($handle, $Mode)
+  } catch {
+    return $false
+  }
+}
+
+function Get-ConsoleInputMode {
+  if ([Console]::IsInputRedirected -or -not (Initialize-ConsoleInput)) { return $null }
+  try {
+    $handle = [RecipeIntake.ConsoleInput]::GetStdHandle(-10)
+    $mode = [uint32]0
+    if (-not [RecipeIntake.ConsoleInput]::GetConsoleMode($handle, [ref]$mode)) { return $null }
+    return $mode
+  } catch {
+    return $null
+  }
+}
+
 function Maximize-ConsoleWindow {
   if ([Console]::IsOutputRedirected) { return }
 
@@ -93,11 +133,24 @@ try {
   }
 
   Write-Host "  Fotos werden gelesen. Das kann einige Minuten dauern."
+  Write-Host "  Das Fenster bleibt bedienbar. Andere Programme können nach vorn geholt werden."
   Write-Host ""
-  # Node gets no console input, so it cannot change the console/mouse mode.
+  # A click in this window must not start a text selection: that pauses the
+  # script and keeps the mouse, so the browser cannot come forward. Node gets
+  # no console input, so it cannot turn that mouse mode back on.
   $batchScript = Join-Path $repoRoot "tools\recipe-intake\batch.mjs"
-  $null | & $node.Source $batchScript
-  $batchExitCode = $LASTEXITCODE
+  $consoleMode = Get-ConsoleInputMode
+  if ($null -ne $consoleMode) {
+    # Keep extended flags (0x0080). Clear quick edit (0x0040) and mouse input (0x0010).
+    $listening = [uint32](($consoleMode -bor 0x0080) -band ([uint32]0xFFFFFFFF -bxor [uint32]0x0050))
+    Set-ConsoleInputMode $listening | Out-Null
+  }
+  try {
+    $null | & $node.Source $batchScript
+    $batchExitCode = $LASTEXITCODE
+  } finally {
+    if ($null -ne $consoleMode) { Set-ConsoleInputMode $consoleMode | Out-Null }
+  }
   if ($batchExitCode -ne 0) {
     Write-Host ""
     Write-Host "  Nicht abgeschlossen." -ForegroundColor Red

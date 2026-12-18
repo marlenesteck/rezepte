@@ -271,8 +271,43 @@ export function scoreRecipeText(text) {
   return vocabulary * 5 + Math.min(words.length, 300) / 10 + fractions * 2 - broken * 3;
 }
 
-function reportReader(options, event) {
-  options.onReader?.(event);
+function formatElapsed(milliseconds) {
+  const total = Math.max(0, Math.floor(milliseconds / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function attachReaderClock(options) {
+  let label = "";
+  let startedAt = 0;
+  let active = false;
+  const timer = setInterval(() => {
+    if (!active || !label) return;
+    options.onReader?.({ phase: "try", model: `${label} · ${formatElapsed(Date.now() - startedAt)}` });
+  }, options.clockMs ?? 5000);
+  timer.unref?.();
+  return {
+    report(event) {
+      if (event?.phase === "try" && event.model) {
+        const bare = String(event.model).replace(/ · \d+:\d{2}$/, "");
+        if (bare !== label) {
+          label = bare;
+          startedAt = Date.now();
+        }
+        active = true;
+      } else if (event && event.phase !== "try") {
+        active = false;
+      }
+      options.onReader?.(event);
+    },
+    stop() {
+      active = false;
+      clearInterval(timer);
+    },
+  };
+}
+
+function reportReader(report, event) {
+  report?.(event);
 }
 
 function geminiReason(error) {
@@ -282,7 +317,7 @@ function geminiReason(error) {
   return "";
 }
 
-async function recognizeBest(prepared, options) {
+async function recognizeBest(prepared, options, report) {
   const errors = [];
   const engines = [
     ["paddle", (path) => runPaddleOcr(path)],
@@ -294,15 +329,15 @@ async function recognizeBest(prepared, options) {
       if (engine === "windows" && platform() !== "win32") continue;
       if (engine === "tesseract" && options.allowTesseract === false) continue;
       try {
-        reportReader(options, { phase: "try", model: engine });
+        reportReader(report, { phase: "try", model: engine });
         const result = await run(path);
         const merged = typeof result === "string" ? { text: result } : result;
         const assist = merged.assist ? `+${merged.assist}` : "";
-        reportReader(options, { phase: "try", model: `${engine}${assist}` });
+        reportReader(report, { phase: "try", model: `${engine}${assist}` });
         return { ...merged, engine: `${engine}${assist}` };
       } catch (error) {
         errors.push(`${engine}: ${error.message}`);
-        reportReader(options, { phase: "settle" });
+        reportReader(report, { phase: "settle" });
         console.warn(`OCR ${engine} fehlgeschlagen: ${error.message}`);
       }
     }
@@ -320,7 +355,7 @@ async function recognizeBest(prepared, options) {
         buffers = await renderUprightJpegs(prepared.path, angles);
       } catch (error) {
         errors.push(`bild: ${error.message}`);
-        reportReader(options, { phase: "settle" });
+        reportReader(report, { phase: "settle" });
         console.warn(`Bild konnte nicht gedreht werden: ${error.message}`);
         break;
       }
@@ -337,7 +372,7 @@ async function recognizeBest(prepared, options) {
       }
       if (bestScore >= 25) return best;
       if (angles[0] === 0 && best) {
-        reportReader(options, { phase: "settle" });
+        reportReader(report, { phase: "settle" });
         console.log("Text wirkt unklar; Foto wird gedreht erneut gelesen.");
       }
     }
@@ -362,34 +397,36 @@ async function recognizeBest(prepared, options) {
  */
 export async function runOcrWithEngine(imagePath, options = {}) {
   const prepared = await ensureRasterImage(imagePath);
+  const clock = attachReaderClock(options);
   try {
     const apiKey = options.geminiApiKey ?? process.env.REZEPTE_GEMINI_API_KEY ?? "";
     if (apiKey) {
       try {
-        reportReader(options, { phase: "try", model: "gemini" });
+        reportReader(clock.report, { phase: "try", model: "gemini" });
         const [upright] = await renderUprightJpegs(prepared.path, [0], { maxEdge: 3072 });
         const { recipe, model } = await readRecipeWithGemini(upright, {
           apiKey,
           models: options.geminiModels || (process.env.REZEPTE_GEMINI_MODEL ? process.env.REZEPTE_GEMINI_MODEL.split(",") : undefined),
           fetchImpl: options.fetchImpl,
           retryDelaysMs: options.retryDelaysMs,
-          onModel: (name) => reportReader(options, { phase: "try", model: name }),
+          onModel: (name) => reportReader(clock.report, { phase: "try", model: name }),
         });
         if (recipe.unsicher.length) {
-          reportReader(options, { phase: "settle" });
+          reportReader(clock.report, { phase: "settle" });
           console.warn(`Bitte im PDF prüfen: ${recipe.unsicher.join("; ")}`);
         }
         return { text: recipeToText(recipe), title: recipe.title, engine: `gemini (${model})`, recipe };
       } catch (error) {
         const reason = geminiReason(error);
-        reportReader(options, { phase: "fallback", model: "lokal", reason });
+        reportReader(clock.report, { phase: "fallback", model: "lokal", reason });
         if (!reason) console.warn(`Gemini nicht verfügbar (${error.message}). Es wird die lokale Texterkennung verwendet.`);
       }
     } else {
-      reportReader(options, { phase: "try", model: "lokal" });
+      reportReader(clock.report, { phase: "try", model: "lokal" });
     }
-    return await recognizeBest(prepared, options);
+    return await recognizeBest(prepared, options, clock.report);
   } finally {
+    clock.stop();
     await cleanupTemporary(prepared.temporary);
   }
 }
