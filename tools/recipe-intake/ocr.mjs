@@ -149,11 +149,17 @@ async function runPaddleOcr(imagePath) {
 }
 
 
+function altReadings(row) {
+  const readings = Array.isArray(row.alts) ? row.alts : row.alts ? [row.alts] : [];
+  const texts = readings.map((reading) => String(reading || "").replace(/\s+/g, " ").trim()).filter(Boolean);
+  return texts.length ? texts : [String(row.text)];
+}
+
 function platformLines(payload) {
   const rows = Array.isArray(payload) ? payload : [payload];
   return rows.filter((row) => row && String(row.text || "").trim()).map((row) => ({
     text: String(row.text),
-    alts: Array.isArray(row.alts) && row.alts.length ? row.alts.map(String) : [String(row.text)],
+    alts: altReadings(row),
     x: Number(row.x) || 0,
     y: Number(row.y) || 0,
     w: Number(row.w) || 0,

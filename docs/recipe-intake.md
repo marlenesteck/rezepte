@@ -23,7 +23,8 @@ The intake tool supports two workflows:
   `offline_access`. The refresh token is stored only under `%APPDATA%\Rezepte\` (never in Git).
 - Optional: Tesseract as last-resort OCR fallback. PaddleOCR is combined with the free
   on-device reader (Apple Vision on a Mac, Windows OCR on Mum's laptop) so fractions
-  and units survive. No cloud OCR and no subscription.
+  and units survive. Windows re-reads a few doubtful lines at a larger size, because
+  Windows OCR returns only one guess per line. No cloud OCR and no subscription.
 
 ### One-time setup on Mum's laptop
 
