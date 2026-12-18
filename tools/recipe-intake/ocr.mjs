@@ -5,6 +5,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir, platform, tmpdir } from "node:os";
 import { renderUprightJpegs } from "./image-prep.mjs";
+import { readRecipeWithGemini, recipeToText } from "./gemini.mjs";
 import {
   fuseObservations,
   itemsToColumnText,
@@ -335,13 +336,31 @@ async function recognizeBest(prepared, options) {
 }
 
 /**
- * OCR a recipe photo. Applies EXIF orientation, tries rotations when needed, and reads
- * with PaddleOCR plus the free on-device reader (Apple Vision on Mac, Windows OCR on
- * Windows). Tesseract remains the last resort. Returns { text, engine, title }.
+ * Reads a recipe photo. With a Gemini API key (free tier) the photo is read by Gemini; if that is
+ * missing or fails, the local readers take over: the photo is turned upright, tried in other
+ * rotations when needed, and read with PaddleOCR plus the on-device reader (Apple Vision on Mac,
+ * Windows OCR on Windows). Tesseract remains the last resort.
+ * Returns { text, engine, title, recipe? } where `recipe` is set only for Gemini readings.
  */
 export async function runOcrWithEngine(imagePath, options = {}) {
   const prepared = await ensureRasterImage(imagePath);
   try {
+    const apiKey = options.geminiApiKey ?? process.env.REZEPTE_GEMINI_API_KEY ?? "";
+    if (apiKey) {
+      try {
+        const [upright] = await renderUprightJpegs(prepared.path, [0], { maxEdge: 3072 });
+        const { recipe, model } = await readRecipeWithGemini(upright, {
+          apiKey,
+          models: options.geminiModels || (process.env.REZEPTE_GEMINI_MODEL ? process.env.REZEPTE_GEMINI_MODEL.split(",") : undefined),
+          fetchImpl: options.fetchImpl,
+          retryDelaysMs: options.retryDelaysMs,
+        });
+        if (recipe.unsicher.length) console.warn(`Bitte im PDF prüfen: ${recipe.unsicher.join("; ")}`);
+        return { text: recipeToText(recipe), title: recipe.title, engine: `gemini (${model})`, recipe };
+      } catch (error) {
+        console.warn(`Gemini nicht verfügbar (${error.message}). Es wird die lokale Texterkennung verwendet.`);
+      }
+    }
     return await recognizeBest(prepared, options);
   } finally {
     await cleanupTemporary(prepared.temporary);

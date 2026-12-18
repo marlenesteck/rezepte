@@ -9,7 +9,7 @@ const MAX_EDGE = 4096;
  * Returns upright JPEG buffers for the given clockwise rotations (degrees).
  * Chromium applies the photo's EXIF orientation, which the OCR engines ignore.
  */
-export async function renderUprightJpegs(imagePath, rotations = [0]) {
+export async function renderUprightJpegs(imagePath, rotations = [0], { maxEdge = MAX_EDGE } = {}) {
   const type = IMAGE_TYPES.get(extname(imagePath).toLowerCase());
   if (!type) throw new Error(`Unsupported image type: ${extname(imagePath)}`);
   const dataUrl = `data:${type};base64,${(await readFile(imagePath)).toString("base64")}`;
@@ -36,7 +36,7 @@ export async function renderUprightJpegs(imagePath, rotations = [0]) {
         context.drawImage(image, -width / 2, -height / 2, width, height);
         return canvas.toDataURL("image/jpeg", 0.92).split(",")[1];
       });
-    }, { source: dataUrl, angles: rotations, maxEdge: MAX_EDGE });
+    }, { source: dataUrl, angles: rotations, maxEdge });
     return encoded.map((value) => Buffer.from(value, "base64"));
   } finally {
     await browser.close();

@@ -336,6 +336,7 @@ async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguag
   const texts = [];
   const engines = [];
   const titles = [];
+  const candidates = [];
   for (const [index, photo] of manifest.photos.entries()) {
     logProgress(`Foto ${index + 1} von ${manifest.photos.length} lesen`, index, manifest.photos.length);
     const result = await ocr(join(directory, "sources", photo.workingName), {
@@ -344,8 +345,10 @@ async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguag
     });
     if (typeof result === "string") {
       texts.push(result);
+      candidates.push(extractRecipeCandidates(result));
     } else {
       texts.push(result.text);
+      candidates.push(result.recipe ? { ...result.recipe, structured: true } : extractRecipeCandidates(result.text));
       if (result.engine) engines.push(result.engine);
       if (result.title) titles.push(result.title);
     }
@@ -354,10 +357,10 @@ async function buildRecipe(manifest, directory, indexPath, tesseract, ocrLanguag
     console.log(`Texterkennung: ${[...new Set(engines)].join(", ")}`);
   }
   logProgress("Fotos gelesen", manifest.photos.length, manifest.photos.length);
-  const candidates = texts.map(extractRecipeCandidates);
   const ingredients = uniqueLines(candidates.flatMap((candidate) => candidate.ingredients));
   const instructions = uniqueLines(candidates.flatMap((candidate) => candidate.instructions));
-  const title = inferRecipeTitle(titles) ||
+  const title = candidates.find((candidate) => candidate.structured && candidate.title)?.title ||
+    inferRecipeTitle(titles) ||
     inferRecipeTitle(texts, candidates.find((candidate) => candidate.title)?.title || "");
   const theme = inferTheme({ title, body: texts.join("\n") });
   const realIngredients = ingredients.filter((line) => !line.startsWith("## "));

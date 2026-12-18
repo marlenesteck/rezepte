@@ -19,6 +19,8 @@ inbox opens Explorer and waits for Enter.
 - Site button → `rezepte-intake://process` (Windows only).
 - `Setup-RecipeIntake.ps1` one-shot; `Configure-RecipeIntake.ps1` + Graph device login storing
   `%APPDATA%\Rezepte\graph-token.json`; protocol install uses System32 `powershell.exe`.
+- `gemini.mjs`: optional first reader (free Gemini API key via `REZEPTE_GEMINI_API_KEY`); returns
+  a structured recipe that `batch.mjs` uses directly. Any failure falls back to the local OCR.
 - `ocr.mjs`: PaddleOCR (`ppu-paddle-ocr`, v6 small) fused with Apple Vision on Mac or
   Windows.Media.Ocr on Windows, then Tesseract. Windows OCR re-reads up to eight
   doubtful lines from a larger crop and returns those readings as alternates.

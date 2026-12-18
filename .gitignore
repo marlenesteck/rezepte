@@ -8,3 +8,5 @@ _Migration/
 _Quellenmaterial/
 _archive/
 data/intake/
+tools/recipe-intake/eval/truth/
+tools/recipe-intake/eval/out/

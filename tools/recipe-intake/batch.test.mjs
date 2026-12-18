@@ -292,3 +292,50 @@ test("empty inbox can wait for photos and continue after an Explorer launch fail
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("batch takes title, servings, ingredients and steps straight from a structured reading", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "recipe-structured-batch-test-"));
+  const { repository, indexPath } = await createRepository(directory);
+  const intakeRoot = join(directory, "intake");
+  const inbox = join(intakeRoot, "incoming");
+  await mkdir(inbox, { recursive: true });
+  await writeFile(join(inbox, "photo.jpg"), "photo");
+  let pdfRecipe;
+  try {
+    await processIncomingBatch({
+      repoRoot: repository,
+      intakeRoot,
+      inbox,
+      indexPath,
+      pdfOutput: join(intakeRoot, "output"),
+      oneDrive: { configured: true, async pdfUrl() { return "https://onedrive.example/structured"; } },
+      publishEnabled: true,
+      dependencies: {
+        async ocr() {
+          return {
+            text: "unused",
+            engine: "gemini (test)",
+            recipe: {
+              title: "Lebkuchen-Panna cotta",
+              servings: "4",
+              ingredients: ["5 dl Vollrahm", "Butter für die Form", "1 Zimtstange"],
+              instructions: ["Panna cotta: Rahm aufkochen.", "Anrichten: Cranberries verteilen."],
+              unsicher: [],
+            },
+          };
+        },
+        async generatePdf(recipe, _hero, destination) {
+          pdfRecipe = recipe;
+          await writeFile(destination, "%PDF-test");
+        },
+      },
+    });
+    assert.equal(pdfRecipe.title, "Lebkuchen-Panna cotta");
+    assert.equal(pdfRecipe.servings, "4");
+    assert.deepEqual(pdfRecipe.ingredients, ["5 dl Vollrahm", "Butter für die Form", "1 Zimtstange"]);
+    assert.equal(pdfRecipe.instructions.length, 2);
+    assert.equal(pdfRecipe.theme, 10);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

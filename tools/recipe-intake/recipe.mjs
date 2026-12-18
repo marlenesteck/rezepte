@@ -61,7 +61,7 @@ function scoreThemeSignals(normalizedTitle, normalizedBody) {
     [2, score(/\b(?:salat|salade)\w*\b/)],
     [3, score(/\b(?:suppe|soup|bouillon)\w*\b/)],
     [4, score(/\b(?:vorspeise|carpaccio|antipasti)\w*\b/)],
-    [10, score(/\b(?:dessert|mousse|glace|sorbet|pudding)\w*\b/)],
+    [10, score(/\b(?:dessert|mousse|glace|sorbet|pudding|panna|tiramisu|parfait|kompott|flan)\w*\b/)],
     [11, score(/\b(?:kuchen|cake|torte|gebaeck|biskuit)\w*\b/)],
     [12, score(/\b(?:drink|cocktail|smoothie|limonade|getraenk)\w*\b/)],
     [5, score(meatMain)],

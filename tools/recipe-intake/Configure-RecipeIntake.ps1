@@ -60,6 +60,18 @@ New-Item -ItemType Directory -Force -Path $output | Out-Null
 $settingsDirectory = Join-Path $env:APPDATA "Rezepte"
 New-Item -ItemType Directory -Force -Path $settingsDirectory | Out-Null
 $settingsPath = Join-Path $settingsDirectory "recipe-intake-settings.ps1"
+
+$defaultGeminiKey = $env:REZEPTE_GEMINI_API_KEY
+if ([string]::IsNullOrWhiteSpace($defaultGeminiKey) -and (Test-Path $settingsPath)) {
+  $existing = [System.IO.File]::ReadAllText($settingsPath, [System.Text.Encoding]::UTF8)
+  if ($existing -match "REZEPTE_GEMINI_API_KEY = '([^']*)'") { $defaultGeminiKey = $Matches[1] }
+}
+$geminiHint = if ($defaultGeminiKey) { " [bereits gespeichert, Enter = behalten]" } else { "" }
+$geminiInput = if ($UseDefaults) { "" } else {
+  Read-Host "Gemini-API-Schlüssel (kostenlos von https://aistudio.google.com/apikey, liest Fotos viel genauer; leer = lokale Texterkennung)$geminiHint"
+}
+$geminiKey = if ([string]::IsNullOrWhiteSpace($geminiInput)) { $defaultGeminiKey } else { $geminiInput.Trim() }
+
 $onedriveFolderRelative = $output.Substring($oneDriveRoot.Length).TrimStart("\", "/")
 $values = [ordered]@{
   REZEPTE_ONEDRIVE_ROOT = $oneDriveRoot
@@ -71,6 +83,7 @@ $values = [ordered]@{
   TESSERACT_CMD = $tesseract
   REZEPTE_GITHUB_PUBLISH = "1"
 }
+if (-not [string]::IsNullOrWhiteSpace($geminiKey)) { $values["REZEPTE_GEMINI_API_KEY"] = $geminiKey }
 $settings = foreach ($entry in $values.GetEnumerator()) {
   $escaped = [string]$entry.Value -replace "'", "''"
   "`$env:$($entry.Key) = '$escaped'"

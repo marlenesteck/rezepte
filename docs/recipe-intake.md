@@ -21,10 +21,19 @@ The intake tool supports two workflows:
 - A Microsoft Graph **public client** app registration (personal Microsoft accounts) whose
   Client ID is entered during Configure. Scopes used: `Files.ReadWrite`, `User.Read`,
   `offline_access`. The refresh token is stored only under `%APPDATA%\Rezepte\` (never in Git).
-- Optional: Tesseract as last-resort OCR fallback. PaddleOCR is combined with the free
-  on-device reader (Apple Vision on a Mac, Windows OCR on Mum's laptop) so fractions
-  and units survive. Windows re-reads a few doubtful lines at a larger size, because
-  Windows OCR returns only one guess per line. No cloud OCR and no subscription.
+- Optional but strongly recommended: a **free Gemini API key** (no payment details; create it at
+  https://aistudio.google.com/apikey with any Google account and enter it in Configure, or set
+  `REZEPTE_GEMINI_API_KEY`). Gemini reads the photo like a person would and returns title,
+  servings, ingredients and steps directly. It runs in Google's cloud, so it adds no load to the
+  laptop. The photo is sent to Google, and on the free tier Google may use it to improve its
+  products. The free tier is rate-limited (a few recipes at a time is fine).
+  `REZEPTE_GEMINI_MODEL` (comma-separated) overrides the default models
+  `gemini-flash-latest`, `gemini-flash-lite-latest`.
+- Local fallback, used automatically without a key, without internet or when Gemini fails:
+  PaddleOCR combined with the free on-device reader (Apple Vision on a Mac, Windows OCR on
+  Mum's laptop) so fractions and units survive, then Tesseract (optional, last resort). Windows
+  re-reads a few doubtful lines at a larger size. Local OCR is not flawless on small or
+  low-contrast print, so check the PDF.
 
 ### One-time setup on Mum's laptop
 
@@ -82,8 +91,10 @@ OneDrive URL prompt if Graph lookup fails.
 - One photo means one recipe; multiple photos present at the trigger are one recipe.
 - Photos are ordered by file modification time, then filename. The first is the PDF cover;
   remaining original photos are appended as full-page source images.
-- OCR is automatic (no review UI). Two-column and low-quality photos can still be wrong; PDFs
-  are marked as not manually verified. Batches with neither title nor ingredients are refused.
+- OCR is automatic (no review UI). With a Gemini key the photo is read by Gemini; otherwise
+  two-column and low-quality photos can still be wrong. PDFs are marked as not manually verified.
+  Batches with neither title nor ingredients are refused. Spots Gemini was unsure about are
+  printed in the terminal as «Bitte im PDF prüfen».
 - The terminal reports the OCR engine and any failed fallback attempts. Tesseract requires both
   German and English language data for the default `deu+eng` setting.
 - Theme inference is score-based (title weighs more). Uncertain themes use
