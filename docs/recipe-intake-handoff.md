@@ -19,8 +19,9 @@ inbox opens Explorer and waits for Enter.
 - Site button → `rezepte-intake://process` (Windows only).
 - `Setup-RecipeIntake.ps1` one-shot; `Configure-RecipeIntake.ps1` + Graph device login storing
   `%APPDATA%\Rezepte\graph-token.json`; protocol install uses System32 `powershell.exe`.
-- `ocr.mjs`: PaddleOCR (`ppu-paddle-ocr` + Latin model) → Windows.Media.Ocr → Tesseract.
-  HEIC/HEIF converted locally. Broken empty `TESSDATA_PREFIX` removed from Configure.
+- `ocr.mjs`: PaddleOCR (`ppu-paddle-ocr`, v6 small) fused with Apple Vision on Mac or
+  Windows.Media.Ocr on Windows, then Tesseract. HEIC/HEIF converted locally. The fusion
+  keeps fractions (`1½`, `¼`, `½`) and `dl` without a paid API.
 - `OneDriveSyncUrlResolver` polls Graph for the synced PDF `webUrl` (no paste). Optional
   `REZEPTE_ALLOW_URL_PASTE=1` emergency fallback.
 - Score-based `inferTheme` (title-weighted Apéro vs Fisch); theme `0` = `Unklar – bitte prüfen`.

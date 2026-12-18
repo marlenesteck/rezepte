@@ -48,7 +48,7 @@ test("OCR reads a local image with Paddle and the Windows fallback", async () =>
     await page.screenshot({ path: imagePath });
     const { runOcrWithEngine } = await import("./ocr.mjs");
     const result = await runOcrWithEngine(imagePath, { allowTesseract: false });
-    assert.equal(result.engine, "paddle");
+    assert.match(result.engine, /^paddle/);
     assert.match(result.text, /Tomaten/i);
     if (process.platform === "win32") {
       const script = fileURLToPath(new URL("./Windows-Ocr.ps1", import.meta.url));

@@ -21,8 +21,9 @@ The intake tool supports two workflows:
 - A Microsoft Graph **public client** app registration (personal Microsoft accounts) whose
   Client ID is entered during Configure. Scopes used: `Files.ReadWrite`, `User.Read`,
   `offline_access`. The refresh token is stored only under `%APPDATA%\Rezepte\` (never in Git).
-- Optional: Tesseract as last-resort OCR fallback; Windows built-in OCR is used before Tesseract
-  when PaddleOCR fails.
+- Optional: Tesseract as last-resort OCR fallback. PaddleOCR is combined with the free
+  on-device reader (Apple Vision on a Mac, Windows OCR on Mum's laptop) so fractions
+  and units survive. No cloud OCR and no subscription.
 
 ### One-time setup on Mum's laptop
 
@@ -45,7 +46,7 @@ Or step by step:
    WEBP, HEIC, HEIF), then click **Neues Rezept aus Fotos erstellen**.
 
 Windows may ask permission to open the external application. The terminal speaks **German**,
-runs OCR (PaddleOCR, then Windows OCR, then Tesseract), writes the PDF into the OneDrive sync
+runs OCR (PaddleOCR together with Windows OCR, then Tesseract if both fail), writes the PDF into the OneDrive sync
 folder, waits until Graph can see the synced file, stores the private `webUrl`, updates
 `data/recipes.json`, and pushes `main`. No URL paste in the happy path.
 The window is maximized when the Windows console host permits it. Otherwise, press Windows+Up
@@ -114,7 +115,8 @@ directly to `main`.
 ## Mac development vs Windows E2E
 
 - **Mac:** run `npm test` for unit coverage (theme scoring, Graph refresh mock, empty-inbox wait
-  stubs, batch retry). Protocol handler, real OneDrive sync, and Windows OCR are not exercised.
+  stubs, batch retry). Recipe photos can be read here: PaddleOCR plus Apple Vision. Protocol
+  handler, real OneDrive sync, and Windows OCR are not exercised.
 - **Mum’s Windows laptop:** run Setup once, then the smoke-test checklist above. No Cursor IDE
   required—git pull + PowerShell is enough.
 

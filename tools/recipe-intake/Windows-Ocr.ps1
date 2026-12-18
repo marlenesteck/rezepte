@@ -1,6 +1,8 @@
 param(
   [Parameter(Mandatory = $true)]
-  [string]$ImagePath
+  [string]$ImagePath,
+  [ValidateSet("Text", "Json")]
+  [string]$Format = "Text"
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,8 +47,31 @@ try {
   $decoder = Await-WinRt ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
   $bitmap = Await-WinRt ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $result = Await-WinRt ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-  $lines = foreach ($line in $result.Lines) { $line.Text }
-  [string]::Join([Environment]::NewLine, @($lines))
+  if ($Format -eq "Json") {
+    $width = [double]$bitmap.PixelWidth
+    $height = [double]$bitmap.PixelHeight
+    $payload = foreach ($line in $result.Lines) {
+      $words = @($line.Words)
+      if ($words.Count -eq 0 -or $width -le 0 -or $height -le 0) { continue }
+      $x1 = ($words | ForEach-Object { $_.BoundingRect.X } | Measure-Object -Minimum).Minimum
+      $y1 = ($words | ForEach-Object { $_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
+      $x2 = ($words | ForEach-Object { $_.BoundingRect.X + $_.BoundingRect.Width } | Measure-Object -Maximum).Maximum
+      $y2 = ($words | ForEach-Object { $_.BoundingRect.Y + $_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
+      [pscustomobject]@{
+        text = $line.Text
+        x = $x1 / $width
+        y = $y1 / $height
+        w = ($x2 - $x1) / $width
+        h = ($y2 - $y1) / $height
+      }
+    }
+    $json = ConvertTo-Json -InputObject @($payload) -Compress -Depth 4
+    if (-not $json) { $json = "[]" }
+    [Console]::Out.Write($json)
+  } else {
+    $lines = foreach ($line in $result.Lines) { $line.Text }
+    [string]::Join([Environment]::NewLine, @($lines))
+  }
 } finally {
   $stream.Dispose()
 }

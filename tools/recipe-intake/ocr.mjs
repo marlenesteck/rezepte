@@ -1,11 +1,21 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile, unlink } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile, unlink } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { platform, tmpdir } from "node:os";
+import { homedir, platform, tmpdir } from "node:os";
 import { renderUprightJpegs } from "./image-prep.mjs";
+import {
+  fuseObservations,
+  itemsToColumnText,
+  repairLineOrder,
+  largestHeading,
+  polishRecipeText,
+  readingOrderText,
+} from "./ocr-fuse.mjs";
 
 const windowsOcrScript = fileURLToPath(new URL("./Windows-Ocr.ps1", import.meta.url));
+const macVisionSource = fileURLToPath(new URL("./Mac-Vision-Ocr.swift", import.meta.url));
 const heicExtensions = new Set([".heic", ".heif"]);
 
 let paddleServicePromise = null;
@@ -71,144 +81,131 @@ async function getPaddleService() {
   return paddleServicePromise;
 }
 
-// The recipe title is the largest mixed-case type; shouty labels like WEEKEND or page numbers are ignored.
-function largestHeading(lines) {
-  const items = lines.flat().filter((item) => item.text?.trim() && item.box);
-  const eligible = items.filter((item) => {
-    const letters = item.text.match(/\p{L}/gu) || [];
-    return letters.length >= 4 && item.text !== item.text.toUpperCase();
-  });
-  if (!eligible.length) return "";
-  const tallest = Math.max(...eligible.map((item) => item.box.height));
-  const heading = eligible
-    .filter((item) => item.box.height >= tallest * 0.75)
-    .sort((a, b) => a.box.y - b.box.y);
-  const first = heading[0];
-  const connected = heading.filter((item) => item.box.y - first.box.y <= tallest * 3);
-  return connected.map((item) => item.text.trim()).join(" ").replace(/\s+/g, " ");
+function imageSize(buffer) {
+  if (buffer.length >= 24 && buffer[0] === 0x89 && buffer[1] === 0x50) {
+    return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+  }
+  let offset = 2;
+  while (offset + 8 < buffer.length) {
+    if (buffer[offset] !== 0xff) break;
+    const marker = buffer[offset + 1];
+    if (marker === 0xd8 || marker === 0xd9) {
+      offset += 2;
+      continue;
+    }
+    const length = buffer.readUInt16BE(offset + 2);
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      return { height: buffer.readUInt16BE(offset + 5), width: buffer.readUInt16BE(offset + 7) };
+    }
+    offset += 2 + length;
+  }
+  throw new Error("Bildgrösse ist nicht lesbar.");
 }
 
-function itemsToColumnText(lines) {
-  const items = lines.flat().filter((item) => item.text?.trim() && item.box);
-  if (!items.length) return "";
-  const minX = Math.min(...items.map((item) => item.box.x));
-  const maxX = Math.max(...items.map((item) => item.box.x + item.box.width));
-  const span = Math.max(1, maxX - minX);
-  const centerY = (item) => item.box.y + item.box.height / 2;
-  const sorted = [...items].sort((a, b) => centerY(a) - centerY(b));
-  const output = [];
-
-  const rowsOf = (group) => {
-    const rows = [];
-    for (const item of [...group].sort((a, b) => centerY(a) - centerY(b))) {
-      const row = rows.at(-1);
-      if (row && Math.abs(centerY(item) - row.y) <= 0.6 * Math.min(item.box.height, row.height)) {
-        row.items.push(item);
-      } else {
-        rows.push({ y: centerY(item), height: item.box.height, items: [item] });
-      }
-    }
-    return rows.map((row) => row.items.sort((a, b) => a.box.x - b.box.x).map((item) => item.text.trim()).join(" "));
-  };
-
-  const findGutters = (group, tolerance) => {
-    const left = Math.floor(Math.min(...group.map((item) => item.box.x)));
-    const right = Math.ceil(Math.max(...group.map((item) => item.box.x + item.box.width)));
-    const cover = new Array(right - left + 1).fill(0);
-    for (const item of group) {
-      if (item.box.width > span * 0.55) continue;
-      cover[Math.max(0, Math.floor(item.box.x) - left)] += 1;
-      cover[Math.min(cover.length - 1, Math.ceil(item.box.x + item.box.width) - left)] -= 1;
-    }
-    const level = [];
-    let running = 0;
-    for (const change of cover) {
-      running += change;
-      level.push(running);
-    }
-    // Within each sparse stretch the gutter is the emptiest, widest part (where the other column's text ends).
-    const gutters = [];
-    let position = 0;
-    while (position < level.length) {
-      if (level[position] > tolerance) {
-        position += 1;
-        continue;
-      }
-      const start = position;
-      while (position < level.length && level[position] <= tolerance) position += 1;
-      if (start === 0 || position >= level.length) continue;
-      const lowest = Math.min(...level.slice(start, position));
-      let best = { from: 0, length: 0 };
-      for (let index = start; index < position; index += 1) {
-        if (level[index] !== lowest) continue;
-        let end = index;
-        while (end < position && level[end] === lowest) end += 1;
-        if (end - index >= span * 0.005) best = { from: index, length: end - index };
-        index = end;
-      }
-      if (best.length >= span * 0.005) gutters.push(left + best.from + best.length / 2);
-    }
-    return gutters;
-  };
-
-  const flushColumns = (group, gutters) => {
-    if (!group.length) return;
-    const columns = [...gutters, Infinity].map(() => []);
-    for (const item of group) {
-      const middle = item.box.x + item.box.width / 2;
-      columns[gutters.filter((gutter) => gutter < middle).length].push(item);
-    }
-    for (const column of columns) output.push(...rowsOf(column));
-  };
-
-  const flushBand = (band) => {
-    if (!band.length) return;
-    // Headings may sit across the gutter, so a few crossing items are tolerated and act as separators.
-    const gutters = findGutters(band, Math.max(2, Math.ceil(band.length * 0.06)));
-    const crossing = new Set(band.filter((item) => gutters.some((gutter) =>
-      Math.min(gutter - item.box.x, item.box.x + item.box.width - gutter) > item.box.width * 0.25)));
-    let segment = [];
-    for (const item of [...band].sort((a, b) => centerY(a) - centerY(b))) {
-      if (crossing.has(item)) {
-        flushColumns(segment, gutters);
-        segment = [];
-        output.push(item.text.trim());
-      } else {
-        segment.push(item);
-      }
-    }
-    flushColumns(segment, gutters);
-  };
-
-  flushBand(items);
-  return output.join("\n").trim();
+function paddleItems(lines, size) {
+  return lines.flat().filter((item) => item.text?.trim() && item.box).map((item) => ({
+    text: item.text.trim(),
+    x: item.box.x / size.width,
+    y: item.box.y / size.height,
+    w: item.box.width / size.width,
+    h: item.box.height / size.height,
+  }));
 }
 
 async function runPaddleOcr(imagePath) {
   const service = await getPaddleService();
   const image = await readFile(resolve(imagePath));
   const bytes = image.buffer.slice(image.byteOffset, image.byteOffset + image.byteLength);
+  const [platform, plain] = await Promise.all([
+    readPlatformLines(imagePath),
+    service.recognize(bytes).catch((error) => ({ error })),
+  ]);
+  if (platform?.lines.length) {
+    const paddle = plain.error ? [] : paddleItems(plain.lines || [], imageSize(image));
+    const ordered = readingOrderText(repairLineOrder(fuseObservations(paddle, platform.lines), paddle));
+    const text = polishRecipeText(ordered.text);
+    if (text) return { text, title: ordered.title, assist: platform.assist };
+  }
+  if (plain.error) throw plain.error;
   const candidates = [];
   try {
     const result = await service.recognizeDocument(bytes);
     const blocks = result.blocks.filter((block) => block.type !== "figure");
-    const text = blocks.flatMap((block) =>
+    const text = polishRecipeText(blocks.flatMap((block) =>
       block.lines?.length
         ? block.lines.map((line) => line.map((item) => item.text).join(" "))
         : [block.text || ""],
-    ).join("\n").trim();
+    ).join("\n"));
     const title = (blocks.find((block) => block.type === "heading")?.text || "")
       .replace(/\s*\n\s*/g, " ");
     if (text) candidates.push({ text, title });
   } catch (error) {
     console.warn(`PaddleOCR-Dokumentmodus fehlgeschlagen: ${error.message}`);
   }
-  // Document layout detection can fail on cluttered photos; plain recognition with column ordering is the fallback.
-  const plain = await service.recognize(bytes);
-  const columnText = itemsToColumnText(plain.lines || []);
+  const columnText = polishRecipeText(itemsToColumnText(plain.lines || []));
   if (columnText) candidates.push({ text: columnText, title: largestHeading(plain.lines || []) });
   if (!candidates.length) throw new Error("PaddleOCR returned no text.");
-  return candidates.sort((a, b) => scoreRecipeText(b.text) - scoreRecipeText(a.text))[0];
+  return candidates.sort((left, right) => scoreRecipeText(right.text) - scoreRecipeText(left.text))[0];
+}
+
+
+function platformLines(payload) {
+  const rows = Array.isArray(payload) ? payload : [payload];
+  return rows.filter((row) => row && String(row.text || "").trim()).map((row) => ({
+    text: String(row.text),
+    alts: Array.isArray(row.alts) && row.alts.length ? row.alts.map(String) : [String(row.text)],
+    x: Number(row.x) || 0,
+    y: Number(row.y) || 0,
+    w: Number(row.w) || 0,
+    h: Number(row.h) || 0,
+  })).filter((row) => row.w > 0 && row.h > 0);
+}
+
+async function macVisionBinary() {
+  const source = await readFile(macVisionSource);
+  const hash = createHash("sha256").update(source).digest("hex").slice(0, 16);
+  const directory = join(homedir(), ".cache", "rezepte");
+  const binary = join(directory, `vision-ocr-${hash}`);
+  try {
+    await access(binary);
+    return binary;
+  } catch {
+    await mkdir(directory, { recursive: true });
+    const compiled = await spawnCapture("swiftc", ["-O", "-o", binary, macVisionSource]);
+    if (compiled.code !== 0) {
+      throw new Error(compiled.stderr || compiled.stdout || "swiftc failed");
+    }
+    return binary;
+  }
+}
+
+async function readPlatformLines(imagePath) {
+  try {
+    if (platform() === "darwin") {
+      const binary = await macVisionBinary();
+      const result = await spawnCapture(binary, [resolve(imagePath)]);
+      if (result.code !== 0 || !result.stdout) {
+        throw new Error(result.stderr || "Apple Vision returned no text.");
+      }
+      return { assist: "vision", lines: platformLines(JSON.parse(result.stdout)) };
+    }
+    if (platform() === "win32") {
+      const powershell = process.env.SystemRoot
+        ? join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        : "powershell.exe";
+      const result = await spawnCapture(powershell, [
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", windowsOcrScript,
+        "-ImagePath", resolve(imagePath), "-Format", "Json",
+      ]);
+      if (result.code !== 0 || !result.stdout) {
+        throw new Error(result.stderr || result.stdout || "Windows OCR returned no text.");
+      }
+      return { assist: "windows", lines: platformLines(JSON.parse(result.stdout)) };
+    }
+  } catch (error) {
+    console.warn(`Geräte-OCR übersprungen: ${error.message}`);
+  }
+  return null;
 }
 
 async function runWindowsOcr(imagePath) {
@@ -262,7 +259,9 @@ const recipeWords = /\b(?:g|kg|ml|dl|l|el|tl|prise|salz|pfeffer|zucker|mehl|butt
 export function scoreRecipeText(text) {
   const words = String(text || "").match(/[\p{L}]{3,}/gu) || [];
   const vocabulary = String(text || "").match(recipeWords)?.length || 0;
-  return vocabulary * 5 + Math.min(words.length, 300) / 10;
+  const fractions = (String(text || "").match(/[½¼¾]|1½/g) || []).length;
+  const broken = (String(text || "").match(/\bd[Ii1]\b|1\/\s*(?:EL|TL)/g) || []).length;
+  return vocabulary * 5 + Math.min(words.length, 300) / 10 + fractions * 2 - broken * 3;
 }
 
 async function recognizeBest(prepared, options) {
@@ -278,7 +277,9 @@ async function recognizeBest(prepared, options) {
       if (engine === "tesseract" && options.allowTesseract === false) continue;
       try {
         const result = await run(path);
-        return typeof result === "string" ? { text: result, engine } : { ...result, engine };
+        const merged = typeof result === "string" ? { text: result } : result;
+        const assist = merged.assist ? `+${merged.assist}` : "";
+        return { ...merged, engine: `${engine}${assist}` };
       } catch (error) {
         errors.push(`${engine}: ${error.message}`);
         console.warn(`OCR ${engine} fehlgeschlagen: ${error.message}`);
@@ -328,8 +329,9 @@ async function recognizeBest(prepared, options) {
 }
 
 /**
- * OCR a recipe photo. Applies EXIF orientation, tries rotations when needed, and prefers
- * PaddleOCR, then Windows.Media.Ocr on Windows, then Tesseract. Returns { text, engine }.
+ * OCR a recipe photo. Applies EXIF orientation, tries rotations when needed, and reads
+ * with PaddleOCR plus the free on-device reader (Apple Vision on Mac, Windows OCR on
+ * Windows). Tesseract remains the last resort. Returns { text, engine, title }.
  */
 export async function runOcrWithEngine(imagePath, options = {}) {
   const prepared = await ensureRasterImage(imagePath);

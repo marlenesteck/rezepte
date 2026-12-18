@@ -3,7 +3,7 @@ import { extname } from "node:path";
 import { chromium } from "playwright";
 import { IMAGE_TYPES } from "./recipe.mjs";
 
-const MAX_EDGE = 3200;
+const MAX_EDGE = 4096;
 
 /**
  * Returns upright JPEG buffers for the given clockwise rotations (degrees).

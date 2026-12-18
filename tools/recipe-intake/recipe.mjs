@@ -217,13 +217,29 @@ export function extractRecipeCandidates(ocrText) {
         const spice = /\b(?:salz|pfeffer)\b/iu.exec(line);
         return unitAmount?.[1]?.trim() || itemCount?.[1]?.trim() || spice?.[0] || "";
       });
+  const ingredientLine = (line) => {
+    const value = line.replace(/^[-•*]\s*/, "").trim();
+    if (/^\d{1,3}$/.test(value)) return false;
+    if (/^(?:\d|[½¼¾]|wenig|etwas|einige|nach|öl|salz|pfeffer|ca\.?|\()/i.test(value)) return true;
+    return /^\p{Ll}/u.test(value);
+  };
+  const ingredientLines = [];
+  if (ingredientIndex >= 0) {
+    let reachedNotes = false;
+    for (const line of beforeEndHeading(ingredientSection).map(cleanIngredient)) {
+      if (!line) continue;
+      if (reachedNotes) continue;
+      if (line.startsWith("## ") || ingredientLine(line)) ingredientLines.push(line);
+      else reachedNotes = true;
+    }
+  }
   const ingredients = ingredientIndex >= 0
-    ? beforeEndHeading(ingredientSection).map(cleanIngredient).filter(Boolean)
+    ? ingredientLines
     : looseIngredientLines.map(cleanIngredient).filter(Boolean);
   let instructions = instructionIndex >= 0
     ? beforeEndHeading(instructionSection)
       .map((line) => line.replace(/^(?:\d+[.)]|[-•*])\s*/, "").trim())
-      .filter(Boolean)
+      .filter((line) => line && !/^\d{1,3}$/.test(line))
     : [];
   if (instructions.length === 0 && stepIndex >= 0) {
     instructions = lines.slice(stepIndex)
