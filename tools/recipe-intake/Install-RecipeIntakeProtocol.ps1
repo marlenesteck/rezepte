@@ -10,9 +10,18 @@ if (Test-Path $systemPowerShell) {
   throw "powershell.exe wurde nicht gefunden. Windows PowerShell 5.1 wird für den URL-Handler benötigt."
 }
 
+# Open the recipe window in the classic Windows Console Host, not Windows Terminal:
+# a Windows 11 Terminal input bug can freeze mouse clicks on the whole desktop
+# while a Terminal tab is active. Process-RecipeIntake.ps1 also relaunches itself
+# into conhost if it was started in Windows Terminal by an older registration.
+$conhost = Join-Path $env:SystemRoot "System32\conhost.exe"
+if (-not (Test-Path -LiteralPath $conhost)) {
+  throw "conhost.exe wurde nicht gefunden. Der klassische Windows Console Host wird benötigt."
+}
+
 $protocolPath = "HKCU:\Software\Classes\rezepte-intake"
 $commandPath = Join-Path $protocolPath "shell\open\command"
-$command = "`"$powerShell`" -NoProfile -ExecutionPolicy Bypass -File `"$runner`" `"%1`""
+$command = "`"$conhost`" `"$powerShell`" -NoProfile -ExecutionPolicy Bypass -File `"$runner`" `"%1`""
 
 New-Item -Path $protocolPath -Force | Out-Null
 Set-Item -Path $protocolPath -Value "URL:Recipe photo intake"

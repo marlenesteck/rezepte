@@ -1,6 +1,6 @@
 # Recipe intake handoff: history and next steps
 
-Updated: 2026-12-14
+Updated: 2026-12-28
 
 Use this document to continue the recipe-photo intake work. Develop on Mac; smoke-test on Mum’s
 Windows laptop. Supabase remains ratings-only.
@@ -30,6 +30,13 @@ inbox opens Explorer and waits for Enter.
   `REZEPTE_ALLOW_URL_PASTE=1` emergency fallback.
 - Score-based `inferTheme` (title-weighted Apéro vs Fisch); theme `0` = `Unklar – bitte prüfen`.
 - German progress/errors in `batch.mjs` and `Process-RecipeIntake.ps1`.
+- The recipe window opens in the classic Windows Console Host (`conhost.exe`), never in
+  Windows Terminal: a Windows 11 26H2 Windows Terminal input bug can leave the mouse
+  captured and block clicks on every window until Ctrl+Alt+Del. The protocol handler starts
+  `conhost.exe`; an older registration is moved there by a one-time self-relaunch. Quick
+  edit and mouse input stay off for the window's whole lifetime.
+- Empty-inbox waiting reads Enter from Node's real console stdin. Do not pipe `$null` into
+  Node: a closed stdin makes the prompt fail with "unsettled top-level await".
 
 ## Prior validation
 

@@ -108,10 +108,21 @@ function readerLabel(engine) {
   return /^gemini \((.+)\)$/.exec(String(engine || ""))?.[1] || String(engine || "");
 }
 
-async function promptEnter(message) {
+export async function promptEnter(message) {
   const terminal = createInterface({ input, output });
   try {
-    await terminal.question(message);
+    return await new Promise((resolveAnswer, rejectAnswer) => {
+      let answered = false;
+      terminal.once("line", () => { answered = true; });
+      terminal.once("close", () => {
+        // Without a keyboard (stdin is a closed pipe) question() never settles;
+        // reject here so the CLI shows a German message instead of hanging.
+        if (!answered) {
+          rejectAnswer(new Error("Die Enter-Taste konnte nicht gelesen werden: Das Rezeptfenster hat keine Tastatureingabe. Bitte über die Schaltfläche «Neues Rezept aus Fotos erstellen» öffnen."));
+        }
+      });
+      terminal.question(message).then(resolveAnswer, rejectAnswer);
+    });
   } finally {
     terminal.close();
   }

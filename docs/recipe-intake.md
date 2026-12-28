@@ -50,7 +50,9 @@ Or step by step:
 
 1. Update the repository clone to the latest `main` and verify `git status` is clean.
 2. Run `npm install` and install Playwright Chromium (Setup does this automatically).
-3. Run `Install-RecipeIntakeProtocol.ps1` once (registers `rezepte-intake://`).
+3. Run `Install-RecipeIntakeProtocol.ps1` once (registers `rezepte-intake://` and opens the
+   recipe window in the classic Windows Console Host). Re-run it after this update so the
+   window opens there directly without a brief Windows Terminal window first.
 4. Run `Configure-RecipeIntake.ps1` (with `-UseDefaults` for the standard OneDrive folders).
    Enter the Graph Client ID and complete the **one-time Microsoft device login** in the browser.
    Settings and `graph-token.json` live under `%APPDATA%\Rezepte` and are not committed.
@@ -62,9 +64,18 @@ Windows may ask permission to open the external application. The terminal speaks
 runs OCR (PaddleOCR together with Windows OCR, then Tesseract if both fail), writes the PDF into the OneDrive sync
 folder, waits until Graph can see the synced file, stores the private `webUrl`, updates
 `data/recipes.json`, and pushes `main`. No URL paste in the happy path.
-The window is maximized when the Windows console host permits it. Otherwise, press Windows+Up
-to maximize it manually. It uses coloured headings and numbered steps and stays open until Enter
-is pressed. Messages remain readable without colour.
+
+The window opens in the classic Windows Console Host (`conhost.exe`), not in Windows Terminal.
+On Windows 11 26H2 a Windows Terminal input bug can leave the mouse captured after a click,
+so clicks no longer reach any window on the desktop until Ctrl+Alt+Del is pressed. The
+protocol handler starts the window through `conhost.exe`; if an older registration still starts
+Windows Terminal, the launcher relaunches itself in `conhost.exe` once at startup and the
+Terminal window closes again. Quick edit and mouse input are switched off for the whole
+lifetime of the window, so a click cannot start a text selection that pauses the script.
+
+The window is maximized on startup. If it stays small, press Windows+Up to maximize it
+manually. It uses coloured headings and numbered steps and stays open until Enter is pressed.
+Messages remain readable without colour.
 
 If the inbox is empty, the tool asks Explorer to open that folder visibly (the terminal stays
 usable); place photos, press Enter in the terminal, and processing continues. If Explorer

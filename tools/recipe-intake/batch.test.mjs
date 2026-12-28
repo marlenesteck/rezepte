@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createProgress, openInboxFolder, processIncomingBatch } from "./batch.mjs";
 
 test("progress names the reader and rewrites the line while a photo is still reading", () => {
@@ -155,6 +156,67 @@ test("Windows launcher disables quick edit and mouse input in Windows PowerShell
       if ($result -isnot [uint32]) { throw "Expected UInt32, got $($result.GetType().FullName)" }
       if ($result -ne $case[1]) { throw "Mode $($case[0]) became $result instead of $($case[1])" }
     }
+  `;
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const result = spawnSync(powershell, ["-NoProfile", "-EncodedCommand", encoded], {
+    encoding: "utf8",
+    env: { ...process.env, TEST_RUNNER: runner },
+    timeout: 30000,
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test("empty inbox Enter prompt reads the console and fails clearly without a keyboard", () => {
+  const batchUrl = pathToFileURL(fileURLToPath(new URL("./batch.mjs", import.meta.url))).href;
+  const run = (input) => spawnSync(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `import { promptEnter } from ${JSON.stringify(batchUrl)}; await promptEnter("Weiter: "); console.log("ANGEGEBEN");`,
+  ], { encoding: "utf8", input, timeout: 15000 });
+
+  const answered = run("\n");
+  assert.equal(answered.status, 0, answered.stderr);
+  assert.match(answered.stdout, /ANGEGEBEN/);
+
+  const closed = run("");
+  assert.notEqual(closed.status, 0);
+  assert.match(closed.stderr, /Enter-Taste konnte nicht gelesen werden/);
+  assert.doesNotMatch(closed.stderr, /unsettled top-level await/);
+});
+
+test("Windows launcher moves a Windows Terminal tab into the classic console host and keeps Node on console input", {
+  skip: process.platform !== "win32",
+}, () => {
+  const powershell = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const runner = fileURLToPath(new URL("./Process-RecipeIntake.ps1", import.meta.url));
+  const source = readFileSync(runner, "utf8");
+  assert.doesNotMatch(source, /\$null\s*\|\s*&\s*\$node/);
+  assert.match(source, /&\s*\$node\.Source\s+\$batchScript/);
+  assert.match(source, /conhost\.exe/);
+  const script = `
+    $ErrorActionPreference = "Stop"
+    $source = [System.IO.File]::ReadAllText($env:TEST_RUNNER, [System.Text.Encoding]::UTF8)
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw "Invalid launcher script" }
+    foreach ($name in @("Test-ShouldRelaunchInConhost", "Initialize-ConsoleHostInfo", "Get-ConsoleWindowClass")) {
+      $fn = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+      if (-not $fn) { throw "$name is missing" }
+      . ([ScriptBlock]::Create($fn.Extent.Text))
+    }
+    $cases = @(
+      @("PseudoConsoleWindow", "", $true),
+      @("PseudoConsoleWindow", "1", $false),
+      @("ConsoleWindowClass", "", $false),
+      @("", "", $false)
+    )
+    foreach ($case in $cases) {
+      $result = Test-ShouldRelaunchInConhost -WindowClass $case[0] -RelaunchMarker $case[1]
+      if ($result -ne $case[2]) { throw "Case $($case[0])/$($case[1]) became $result" }
+    }
+    if (-not (Initialize-ConsoleHostInfo)) { throw "Console host binding did not compile" }
+    $class = Get-ConsoleWindowClass
+    if ($null -eq $class) { throw "Get-ConsoleWindowClass returned nothing" }
   `;
   const encoded = Buffer.from(script, "utf16le").toString("base64");
   const result = spawnSync(powershell, ["-NoProfile", "-EncodedCommand", encoded], {
